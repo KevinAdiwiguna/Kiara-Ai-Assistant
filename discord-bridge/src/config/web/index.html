@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <meta name="description" content="Ruang kendali konfigurasi Kiara Agent.">
+    <title>Kiara · Ruang Kendali</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/assets/styles.css">
+    <script src="/assets/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Lewati ke pengaturan</a>
+    <div class="backdrop" aria-hidden="true">
+      <span class="backdrop-orb backdrop-orb-a"></span>
+      <span class="backdrop-orb backdrop-orb-b"></span>
+    </div>
+
+    <div class="app-frame">
+      <aside class="sidebar" aria-label="Navigasi pengaturan">
+        <a class="brand" href="/config" aria-label="Kiara Ruang Kendali">
+          <span class="brand-mark" aria-hidden="true">
+            <span>K</span>
+            <i></i>
+          </span>
+          <span class="brand-copy">
+            <strong>Kiara</strong>
+            <em>Control Room</em>
+          </span>
+        </a>
+
+        <div class="search-box">
+          <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="8.5" cy="8.5" r="5.5"></circle>
+            <path d="M12.7 12.7 17 17"></path>
+          </svg>
+          <input id="search-input" type="search" placeholder="Cari pengaturan…" autocomplete="off" aria-label="Cari pengaturan">
+          <kbd>/</kbd>
+        </div>
+
+        <nav id="group-nav" class="group-nav" aria-label="Kelompok pengaturan"></nav>
+
+        <div class="sidebar-card">
+          <span class="sidebar-card-kicker">Catatan cepat</span>
+          <p>Nilai sensitif selalu ditampilkan tersamar. Untuk beberapa API key, tempelkan dipisah koma atau baris baru di kolom yang sama.</p>
+          <div class="shortcuts">
+            <span><kbd>/</kbd> Cari</span>
+            <span><kbd>⌘</kbd><kbd>S</kbd> Simpan</span>
+          </div>
+        </div>
+      </aside>
+
+      <div class="workspace">
+        <header class="topbar">
+          <div class="topbar-copy">
+            <p class="brand-line">Kiara Agent <span aria-hidden="true">/</span> Panel Lokal</p>
+            <h1>Ruang kendali</h1>
+            <p class="lede">Atur otak percakapan, suara, dan koneksi Discord Kiara dari satu tempat. Perubahan langsung berlaku setelah disimpan, tanpa restart.</p>
+          </div>
+
+          <div class="topbar-side">
+            <div class="topbar-actions">
+              <div class="connection" id="connection-status" data-state="loading" role="status" aria-live="polite">
+                <span class="connection-dot" aria-hidden="true"></span>
+                <span id="connection-label">Menyambung ke agentd…</span>
+              </div>
+              <button class="button button-ghost" id="refresh-button" type="button">Muat ulang</button>
+            </div>
+            <dl class="tally" aria-label="Ringkasan konfigurasi">
+              <div>
+                <dt>Pengaturan</dt>
+                <dd id="tally-total">–</dd>
+              </div>
+              <div>
+                <dt>Terisi</dt>
+                <dd id="tally-filled">–</dd>
+              </div>
+              <div>
+                <dt>Sensitif</dt>
+                <dd id="tally-sensitive">–</dd>
+              </div>
+            </dl>
+          </div>
+        </header>
+
+        <div class="signal" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+
+        <main id="main" class="main" tabindex="-1">
+          <div class="state-panel" id="state-loading">
+            <p class="state-kicker">Menyiapkan panel</p>
+            <h2>Memuat konfigurasi…</h2>
+            <div class="skeleton" aria-hidden="true">
+              <span></span><span></span><span></span><span></span>
+            </div>
+          </div>
+
+          <div class="state-panel state-error" id="state-error" hidden>
+            <p class="state-kicker">Koneksi terputus</p>
+            <h2>Konfigurasi belum bisa dimuat</h2>
+            <p id="error-message">Pastikan kiara-agentd dan kiara-discord sedang berjalan.</p>
+            <button class="button button-primary" id="retry-button" type="button">Coba lagi</button>
+          </div>
+
+          <div id="content" hidden>
+            <section class="observability" id="observability" aria-labelledby="observability-title" hidden>
+              <div class="section-header">
+                <div class="section-copy">
+                  <div class="section-heading">
+                    <span class="section-dot" aria-hidden="true"></span>
+                    <h2 id="observability-title">Observability voice</h2>
+                  </div>
+                  <p class="section-description">Metrik latency giliran voice terakhir dari bridge (in-memory, maksimal 200 sampel). Data ini juga tercatat di log <code>voice latency</code>.</p>
+                </div>
+                <span class="section-count" id="observability-meta">memuat…</span>
+              </div>
+              <div class="observability-body" id="observability-body"></div>
+            </section>
+            <p class="search-summary" id="search-summary" role="status" aria-live="polite"></p>
+            <div id="sections" class="sections"></div>
+            <div class="state-panel state-empty" id="state-empty" hidden>
+              <p class="state-kicker">Tidak ditemukan</p>
+              <h2>Belum ada pengaturan yang cocok</h2>
+              <p>Coba kata kunci lain atau pilih “Semua pengaturan” di navigasi.</p>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <div class="save-dock" id="save-dock" hidden>
+      <div class="save-copy">
+        <span class="save-pulse" aria-hidden="true"></span>
+        <div>
+          <strong id="pending-count">0 perubahan</strong>
+          <span>Belum disimpan. Perubahan langsung berlaku setelah disimpan.</span>
+        </div>
+      </div>
+      <div class="save-actions">
+        <button class="button button-ghost" id="discard-button" type="button">Batalkan</button>
+        <button class="button button-primary" id="save-button" type="button">Simpan perubahan</button>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" data-kind="info"></div>
+
+    <noscript>
+      <div class="noscript">Halaman ini membutuhkan JavaScript untuk membaca dan menyimpan konfigurasi.</div>
+    </noscript>
+  </body>
+</html>

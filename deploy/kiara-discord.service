@@ -1,0 +1,16 @@
+[Unit]
+Description=Kiara Agent Discord bridge (Bun)
+After=network-online.target kiara-agentd.service
+Wants=network-online.target kiara-agentd.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/kiara-agent/discord-bridge
+ExecStart=%h/.bun/bin/bun run src/index.ts
+Environment=NO_COLOR=1
+Environment=KIARA_SOCKET=/tmp/kiara-agent.sock
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Go tests
+        run: go test ./...
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install bridge dependencies
+        working-directory: discord-bridge
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck bridge
+        working-directory: discord-bridge
+        run: bun x tsc --noEmit
+
+      - name: Bridge tests
+        working-directory: discord-bridge
+        run: bun test

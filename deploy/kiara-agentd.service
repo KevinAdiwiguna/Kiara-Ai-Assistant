@@ -1,0 +1,18 @@
+[Unit]
+Description=Kiara Agent daemon (Go core)
+After=network-online.target
+Wants=network-online.target
+
+# desktop_control membutuhkan HYPRLAND_INSTANCE_SIGNATURE dari sesi Wayland.
+# Di Hyprland: exec-once = systemctl --user import-environment HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY
+# lalu: systemctl --user restart kiara-agentd
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/agentd
+Restart=on-failure
+RestartSec=2
+Environment=NO_COLOR=1
+
+[Install]
+WantedBy=default.target

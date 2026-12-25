@@ -1,0 +1,115 @@
+# Arsitektur Kiara Agent
+
+Dokumen ini menjelaskan alur runtime utama setelah struktur folder dirapikan.
+
+## 1. Alur Komunikasi
+
+```text
+Discord Server / DM
+  ├─ text  ──> discord-bridge/src/bot/bot.ts
+  └─ voice ──> discord-bridge/src/voice/voice.ts
+                    │
+CLI `agent` ────────┤  (Unix socket IPC, JSON per baris, env KIARA_SOCKET)
+                    ▼
+          /tmp/kiara-agent.sock   (permission 0600)
+                    │
+                    ▼
+          kiara-agentd (Go, satu proses)
+            ├── internal/daemon  : chat, tool loop, heartbeat, auto-summary
+            ├── internal/llm     : streaming OpenAI-compatible
+            ├── internal/voice   : STT/TTS batch
+            ├── internal/tools   : filesystem, shell, desktop, music, MCP, dll.
+            ├── internal/config  : key tabel configs + broadcast config_updated
+            └── internal/memory  : sesi, pesan, memori, ringkasan, visual
+                    │
+        ┌───────────┴────────────┐
+        ▼                        ▼
+~/.local/share/kiara-agent/   ~/.config/kiara-agent/MEMORY.md
+  agent.db (SQLite WAL)         (Owner Profile & People/Contacts)
+```
+
+Proses bridge Bun dan CLI tidak membuka `agent.db` langsung. Keduanya berbicara ke daemon lewat IPC. Bridge juga menjalankan control server HTTP lokal di `127.0.0.1:7985` untuk Web Control UI, status voice, proactive speech, dan auto-join.
+
+## 2. Session dan Memori Lintas Sesi
+
+### Tabel utama
+
+Database live berada di `~/.local/share/kiara-agent/agent.db` (atau `$XDG_DATA_HOME/kiara-agent/agent.db`) dengan `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`, dan `foreign_keys=ON`.
+
+- `configs` — key/value konfigurasi beserta `updated_at`.
+- `sessions` — identitas sesi, `cwd`, `source` (`cli`/`discord`), timestamp.
+- `messages` — riwayat pesan per `session_id` (`user`/`assistant`).
+- `long_term_memories` — fakta jangka panjang global lintas sesi.
+- `session_summaries` — ringkasan per sesi (`session_id` PK, `source`, `summary`, `message_count`, `updated_at`).
+- `visual_memories` — metadata ingatan visual hasil `vision_look`; file JPEG disimpan terpisah di direktori visual memory.
+
+### Kunci session
+
+- **CLI**: sesi internal dengan ID 12 karakter hex; tanpa `-session`, CLI membuka sesi terbaru dengan `cwd` yang sama atau membuat baru.
+- **Discord text**: `text:<channelId>` atau session aktif hasil `/new`/`/session id` yang disimpan di `~/.local/share/kiara-agent/discord-bridge-state.json`.
+- **Discord voice Owner**: memakai session channel teks yang tertaut, sehingga percakapan teks dan voice berbagi riwayat.
+- **Discord voice Guest**: selalu terpisah dengan `voice-guest:<guildId>:<userId>`.
+
+### Injeksi memori ke system prompt
+
+- **Owner** mendapat `long_term_memories` terbaru, Owner Profile dari `MEMORY.md` (dibatasi panjangnya), dan maksimal 3 ringkasan sesi lain terbaru (`RecentOtherSessionSummaries`, total maksimal 1200 karakter) dalam blok `[Konteks Sesi Lain Terbaru]`.
+- **Guest** tidak mendapat `long_term_memories`, Owner Profile, maupun `session_summaries`. Guest hanya menerima profil kontaknya sendiri bila ada dan dibatasi tool-nya.
+- Blok `MEMORY.md` hanya dibaca kode lewat `ProfileStore`; `MEMORY.md` ditulis dengan mutex + file temp + rename atomik saat `memory_save` dipakai.
+
+### Worker auto-summary async
+
+- Dijadwalkan dari `finishChat()` **setelah** balasan IPC terkirim, sehingga tidak menambah latency balasan chat/voice.
+- Berjalan di goroutine dengan debounce per `session_id`, maksimal satu job aktif per sesi.
+- Sesi `voice-guest:*` dilewati.
+- Pemicu: jumlah pesan baru `>= 6` sejak `message_count` terakhir di `session_summaries`, atau idle timer sekitar 3 menit setelah pesan baru.
+- Eksekusi LLM background memakai timeout 25 detik, tanpa tool, input ringkasan lama + 16 pesan terakhir sesi.
+- Output JSON berisi `summary` (maksimal 4 kalimat pendek Bahasa Indonesia) dan `new_facts` (0–2 fakta). Jika JSON gagal di-parse, digunakan fallback aman berupa teks ringkasan tanpa fakta baru.
+- Ringkasan di-upsert ke `session_summaries`. Fakta baru disimpan ke `long_term_memories` lewat `AddMemoryIfUnique` yang mengecek duplikasi `trim + case-insensitive` sebelum insert.
+- Log ringkas mencatat `session`, `status`, `new_facts`, `duration_ms`, dan error bila ada.
+
+## 3. Pipeline Voice
+
+```text
+Discord voice audio
+  └─> VAD / endpointing (discord-bridge/src/voice/vad.ts)
+        └─> STT:
+              ├─ Deepgram streaming WebSocket (jika DEEPGRAM_API_KEY + streaming aktif)
+              └─ fallback batch ke daemon: transcribe_audio (Groq/whisper-cli)
+        └─> gatekeeper transkrip (wake word / hot window / continuation / barge-in)
+        └─> IPC chat ke kiara-agentd (origin=voice, reasoning_effort opsional)
+              └─> LLM streaming (chat_delta), bisa dibatalkan saat barge-in
+        └─> TTS:
+              ├─ ElevenLabs WebSocket stream-input untuk model kompatibel
+              │  (mis. eleven_flash_v2_5) -> PCM langsung ke AudioPlayer
+              └─ fallback REST daemon `synthesize_speech` (edge-tts/REST ElevenLabs/Cartesia Sonic);
+                 model seperti eleven_v4/eleven_v4_turbo memakai REST daemon non-streaming
+                 dengan model yang sama
+```
+
+Poin penting:
+
+- Barge-in menghentikan playback, mengosongkan antrean audio, membatalkan request LLM/STT aktif, dan menandai epoch baru agar sisa audio turn lama tidak bocor.
+- Jalur voice dapat memakai model khusus `voice_llm_model` (fallback ke `llm_model`), dan mengirim `reasoning_effort` dari `VOICE_LLM_REASONING_EFFORT` (default `none`).
+- Prompt mode voice Owner memakai ringkasan skill pendek tanpa menyertakan isi penuh `prompts/skills.md` dan `prompts/caelestia.md`; chat teks dan CLI tetap memakai prompt lengkap. `OwnerProfile`, `long_term_memories`, dan ringkasan sesi lain tetap disertakan untuk Owner, sedangkan Guest tetap terisolasi.
+- Filler lokal opsional diputar dari `soundboard/fillers/` (`.mp3`/`.wav`/`.ogg`) jika LLM belum menghasilkan audio TTS setelah `VOICE_FILLER_DELAY_MS` (default 2500 ms), dibatasi `VOICE_FILLER_MAX_PLAYS` (default 1), dan diberi jeda antar giliran `VOICE_FILLER_COOLDOWN_MS` (default 60 dtk) agar tidak terdengar di setiap respons; klip dapat di-chain hingga `VOICE_FILLER_MAX_PLAYS` dengan jeda `VOICE_FILLER_GAP_MS`, dan folder yang tidak ada/kosong berarti fitur nonaktif tanpa error.
+- Prompt builder menaruh blok statis (persona, aturan tool/skills, gaya) lebih dulu, lalu konteks dinamis per turn (waktu, memori, character state, ringkasan, transcript). Urutan ini menjaga prefix tetap identik agar provider LLM dapat melakukan prefix/KV caching.
+- `emitLatency()` mencatat sampel latency ke ring buffer in-memory (maksimal 200) berisi `vadEndMs`, `sttFinalMs`, `queueWaitMs`, `llmFirstContentMs`, `toolTotalMs`, `ttsFirstAudioMs`, dan `totalE2eMs`; ringkasan avg/p50/p95/max diekspos lewat `GET /api/observability`.
+- Dump debug STT (`KIARA_STT_DEBUG_DIR`) dibersihkan otomatis berdasarkan umur (`KIARA_STT_DEBUG_MAX_AGE_DAYS`) dan total ukuran (`KIARA_STT_DEBUG_MAX_MB`) saat capture baru disimpan.
+- Balasan `[TEXT_ONLY]` dikirim sebagai teks ke channel tanpa dibacakan TTS; `[SILENT]` tidak mengirim apa pun.
+- Transkrip dan jawaban voice dicerminkan sebagai teks ke text channel yang tertaut (`🎤`/`🔊`), mengikuti allowlist `discord_allowed_channel_ids`.
+- Saat streaming TTS tidak tersedia atau model tidak kompatibel stream-input, bridge memakai fallback REST daemon.
+
+## 4. Web Control UI
+
+Control server bridge bind ke `127.0.0.1:7985` secara default (`KIARA_BRIDGE_HTTP_HOST`, `KIARA_BRIDGE_HTTP_PORT`) dan menyajikan aset statis dari `discord-bridge/src/config/web/`:
+
+- `GET /` atau `GET /config` — halaman Web Control UI.
+- `GET /api/config` — snapshot konfigurasi dari daemon (`config_get`); nilai sensitif tetap tersamar.
+- `PUT /api/config` — update konfigurasi berurutan lewat `config_set` ke daemon; respons berisi hasil per key.
+- `GET /assets/app.js`, `GET /assets/styles.css`, `GET /favicon.svg` — aset UI.
+- `GET /api/observability` — ringkasan metrik latency voice (avg/p50/p95/max) + maksimal 50 sampel terbaru dari ring buffer bridge.
+- `GET /voice/status` — status voice Owner/bot untuk heartbeat.
+- `POST /voice/auto-join` — auto-join bot ke voice channel Owner.
+- `POST /voice/proactive` — memutar teks proactive hasil heartbeat ke voice channel aktif.
+
+Perubahan konfigurasi dari Web UI atau CLI disimpan di SQLite lalu dibroadcast daemon sebagai event `config_updated`; bridge menindaklanjuti key tertentu (token, daftar user/channel, konfigurasi TTS) tanpa restart proses.

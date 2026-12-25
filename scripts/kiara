@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DAEMON_SERVICE="kiara-agentd.service"
+BRIDGE_SERVICE="kiara-discord.service"
+
+usage() {
+  cat <<'EOF'
+Pemakaian:
+  kiara stop all        Hentikan semua service (Discord bridge lalu daemon)
+  kiara start all       Jalankan semua service (daemon lalu Discord bridge)
+  kiara rebuild         Build ulang, pasang binary/bridge, lalu restart service
+  kiara status          Tampilkan status semua service
+  kiara help            Tampilkan bantuan ini
+
+Environment:
+  KIARA_REPO            Path repo kiara-agent jika bukan lokasi default
+EOF
+}
+
+resolve_repo() {
+  if [[ -n "${KIARA_REPO:-}" ]]; then
+    printf '%s\n' "$KIARA_REPO"
+    return 0
+  fi
+
+  local script_path script_dir
+  script_path="$(readlink -f "${BASH_SOURCE[0]}")"
+  script_dir="$(cd "$(dirname "$script_path")" && pwd)"
+
+  local candidate
+  for candidate in "$script_dir/.." "$PWD" "$HOME/Documents/project/agents"; do
+    if [[ -f "$candidate/go.mod" && -d "$candidate/discord-bridge" ]]; then
+      (cd "$candidate" && pwd)
+      return 0
+    fi
+  done
+
+  printf 'Repo kiara-agent tidak ditemukan. Set KIARA_REPO ke path repo.\n' >&2
+  return 1
+}
+
+service_state() {
+  systemctl --user is-active "$1" 2>/dev/null || true
+}
+
+show_status() {
+  printf '%-20s %s\n' "kiara-agentd" "$(service_state "$DAEMON_SERVICE")"
+  printf '%-20s %s\n' "kiara-discord" "$(service_state "$BRIDGE_SERVICE")"
+}
+
+stop_all() {
+  systemctl --user stop "$BRIDGE_SERVICE" "$DAEMON_SERVICE"
+  printf 'Semua service dihentikan.\n'
+  show_status
+}
+
+start_all() {
+  systemctl --user start "$DAEMON_SERVICE" "$BRIDGE_SERVICE"
+  printf 'Semua service dijalankan.\n'
+  show_status
+}
+
+rebuild_all() {
+  local repo
+  repo="$(resolve_repo)"
+  cd "$repo"
+
+  printf 'Build Go (agentd, agent)...\n'
+  mkdir -p bin
+  go build -trimpath -ldflags "-s -w" -o bin/agentd ./cmd/agentd
+  go build -trimpath -ldflags "-s -w" -o bin/agent ./cmd/agent
+
+  if command -v bun >/dev/null 2>&1 && [[ -d discord-bridge/node_modules ]]; then
+    printf 'Typecheck Discord bridge...\n'
+    (cd discord-bridge && bun x tsc --noEmit)
+  fi
+
+  mkdir -p "$HOME/.local/bin"
+  install -m 755 bin/agentd "$HOME/.local/bin/agentd.new"
+  install -m 755 bin/agent "$HOME/.local/bin/agent.new"
+  mv "$HOME/.local/bin/agentd.new" "$HOME/.local/bin/agentd"
+  mv "$HOME/.local/bin/agent.new" "$HOME/.local/bin/agent"
+
+  local bridge_target="$HOME/.local/share/kiara-agent/discord-bridge"
+  rm -rf "$bridge_target/src"
+  mkdir -p "$bridge_target/src"
+  cp -a discord-bridge/src/. "$bridge_target/src/"
+  if [[ -d soundboard ]]; then
+    mkdir -p "$bridge_target/soundboard"
+    cp -a soundboard/. "$bridge_target/soundboard/"
+  fi
+  for file in package.json bun.lock tsconfig.json; do
+    if [[ -f "discord-bridge/$file" ]]; then
+      cp -a "discord-bridge/$file" "$bridge_target/$file"
+    fi
+  done
+
+  local mcp_target="$HOME/.config/kiara-agent/mcp.json"
+  if [[ ! -f "$mcp_target" ]]; then
+    if [[ -f deploy/mcp.json ]]; then
+      mkdir -p "$HOME/.config/kiara-agent"
+      cp -a deploy/mcp.json "$mcp_target"
+    elif [[ -f deploy/mcp.json.example ]]; then
+      mkdir -p "$HOME/.config/kiara-agent"
+      cp -a deploy/mcp.json.example "$mcp_target"
+      printf 'Contoh config MCP disalin ke %s; sesuaikan path command sebelum dipakai.\n' "$mcp_target"
+    fi
+  fi
+  if [[ -f scripts/gemini_image.py ]]; then
+    mkdir -p "$HOME/.local/share/kiara-agent/scripts"
+    install -m 755 scripts/gemini_image.py "$HOME/.local/share/kiara-agent/scripts/gemini_image.py"
+  fi
+
+  systemctl --user restart "$DAEMON_SERVICE" "$BRIDGE_SERVICE"
+  printf 'Rebuild dan deploy selesai.\n'
+  show_status
+}
+
+action="${1:-help}"
+case "$action" in
+  stop)
+    target="${2:-all}"
+    if [[ "$target" != "all" ]]; then
+      printf 'Target stop tidak dikenal: %s (gunakan: kiara stop all)\n' "$target" >&2
+      exit 1
+    fi
+    stop_all
+    ;;
+  start)
+    target="${2:-all}"
+    if [[ "$target" != "all" ]]; then
+      printf 'Target start tidak dikenal: %s (gunakan: kiara start all)\n' "$target" >&2
+      exit 1
+    fi
+    start_all
+    ;;
+  rebuild)
+    rebuild_all
+    ;;
+  status)
+    show_status
+    ;;
+  help|-h|--help)
+    usage
+    ;;
+  *)
+    printf 'Perintah tidak dikenal: %s\n\n' "$action" >&2
+    usage >&2
+    exit 1
+    ;;
+esac
