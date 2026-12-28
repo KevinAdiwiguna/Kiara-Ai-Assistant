@@ -71,6 +71,12 @@ Catatan perilaku:
 | `UNAUTHORIZED_TEXT_REPLY` | `true` | Balas pemberitahuan lokal ke user tak berizin di server; `false`/`0`/`off` = diam |
 | `DISCORD_ALLOWED_USER_ID` | kosong | **Lama**: digabung ke `discord_allowed_user_ids` saat daemon start dan fallback pembacaan bridge |
 | `KIARA_SOCKET` | `/tmp/kiara-agent.sock` | Path Unix socket IPC |
+| `KIARA_LOCAL_NODE_URL` | kosong | Opsional; URL `agent-node` di PC, mis. `http://100.117.33.52:7986`. Kosong = local node nonaktif (tool dieksekusi di VPS) |
+| `KIARA_LOCAL_NODE_TOKEN` | kosong | Token Bearer untuk `agent-node`; wajib diisi bersama URL agar routing aktif |
+| `KIARA_LOCAL_NODE_TOOLS` | `fs_manage,shell_exec,linux_exec,desktop_ctl,desktop_control,caelestia_ctl,caelestia_control,set_wallpaper,image_edit` | Daftar tool yang diarahkan ke PC (`none`/`off` menonaktifkan routing) |
+| `KIARA_NODE_LISTEN` | `127.0.0.1:7986` | Alamat listen `agent-node` di PC; untuk hybrid gunakan IP Tailscale PC |
+| `KIARA_NODE_TOKEN` | kosong | Token Bearer `agent-node`; wajib sama dengan `KIARA_LOCAL_NODE_TOKEN` di daemon |
+| `KIARA_NODE_TOOLS` | sama dengan default `KIARA_LOCAL_NODE_TOOLS` | Allowlist tool yang boleh dieksekusi `agent-node` (`none` menolak semua) |
 | `KIARA_STT_DEBUG_DIR` | kosong | Opsional; folder untuk menyimpan dump debug STT per capture (`-raw48k.wav`, `-filtered16k.wav`, `.txt` berisi transkrip/error). Kosong = nonaktif. Berisi suara Owner/Guest, jadi aktifkan hanya saat diagnosis |
 | `KIARA_STT_DEBUG_MAX_AGE_DAYS` | `7` | Retensi dump debug STT: grup capture yang lebih tua dari N hari dihapus otomatis saat capture baru disimpan |
 | `KIARA_STT_DEBUG_MAX_MB` | `250` | Batas total ukuran folder dump debug STT (MB); grup capture terlama dihapus lebih dulu jika melebihi batas |

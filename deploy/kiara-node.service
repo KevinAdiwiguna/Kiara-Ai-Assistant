@@ -1,0 +1,17 @@
+[Unit]
+Description=Kiara Agent local node (PC tools bridge)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h
+Environment=HOME=%h
+# Isi KIARA_NODE_LISTEN, KIARA_NODE_TOKEN, dan opsional KIARA_NODE_TOOLS.
+EnvironmentFile=%h/.config/kiara-agent/node.env
+ExecStart=%h/.local/bin/agent-node
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

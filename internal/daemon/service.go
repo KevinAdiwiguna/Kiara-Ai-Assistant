@@ -43,6 +43,7 @@ type Service struct {
 	summary         *summaryWorker
 	character       *CharacterStore
 	characterWorker *characterWorker
+	localNode       *localNodeClient
 }
 
 func NewService(ctx context.Context, database *sql.DB, socket, buildVersion string) (*Service, error) {
@@ -75,6 +76,10 @@ func NewService(ctx context.Context, database *sql.DB, socket, buildVersion stri
 	service.character = NewCharacterStore(database)
 	service.summary = newSummaryWorker(service)
 	service.characterWorker = newCharacterWorker(service)
+	service.localNode = newLocalNodeClientFromEnv()
+	if service.localNode != nil {
+		log.Printf("daemon: local node aktif di %s (%d tool diarahkan)", service.localNode.baseURL, len(service.localNode.tools))
+	}
 	registry.SetVoiceCommand(service.dispatchDiscordVoice)
 	registry.SetMusicCommand(service.dispatchMusicCommand)
 	registry.SetVisionAnalyzer(service.analyzeVision)

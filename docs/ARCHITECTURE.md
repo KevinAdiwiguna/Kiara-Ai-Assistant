@@ -113,3 +113,29 @@ Control server bridge bind ke `127.0.0.1:7985` secara default (`KIARA_BRIDGE_HTT
 - `POST /voice/proactive` — memutar teks proactive hasil heartbeat ke voice channel aktif.
 
 Perubahan konfigurasi dari Web UI atau CLI disimpan di SQLite lalu dibroadcast daemon sebagai event `config_updated`; bridge menindaklanjuti key tertentu (token, daftar user/channel, konfigurasi TTS) tanpa restart proses.
+
+## 5. Deployment Hybrid: VPS + Local Node
+
+Core Kiara (`kiara-agentd` + `kiara-discord`) dapat berjalan di VPS agar selalu aktif dan bisa diakses banyak device lewat Tailscale. Kemampuan yang hanya ada di PC (Hyprland, Caelestia, file lokal, shell lokal) dijalankan oleh `agent-node` di PC:
+
+```text
+Discord / HP / Laptop / Browser (Tailscale)
+                    │
+                    ▼
+              VPS (Tailscale 100.68.x.x)
+        kiara-agentd + kiara-discord
+                    │ HTTP + Bearer token (tailnet)
+                    ▼
+              PC lokal (Tailscale 100.117.x.x)
+                  agent-node :7986
+        fs_manage / shell_exec / desktop_ctl /
+        caelestia_ctl / set_wallpaper / image_edit
+```
+
+- Di daemon VPS: `KIARA_LOCAL_NODE_URL`, `KIARA_LOCAL_NODE_TOKEN`, opsional `KIARA_LOCAL_NODE_TOOLS`. Jika URL/token kosong, semua tool tetap dieksekusi lokal di VPS seperti mode all-in-one.
+- Di PC: `KIARA_NODE_LISTEN` (disarankan IP Tailscale PC, mis. `100.117.33.52:7986`), `KIARA_NODE_TOKEN`, opsional `KIARA_NODE_TOOLS`.
+- Tool yang diarahkan default: `fs_manage`, `shell_exec`/`linux_exec`, `desktop_ctl`/`desktop_control`, `caelestia_ctl`/`caelestia_control`, `set_wallpaper`, `image_edit`. Tool lain (`memory_save`, `lyrics_lookup`, `music_ctl`, MCP, dll.) tetap di VPS.
+- `fs_manage`/`shell_exec`/`desktop_ctl` lokal hanya menerima request Owner; Guest ditolak sebelum routing. `agent-node` juga memvalidasi token dan allowlist tool.
+- Jika PC offline, tool lokal gagal cepat dengan error jelas dan tidak jatuh ke eksekusi VPS.
+- `cwd` sesi yang tidak ada di PC (mis. `/home/kiara`) dipetakan/fallback ke home lokal agar path relatif tetap bekerja.
+- Contoh unit user ada di `deploy/kiara-node.service` dan env di `~/.config/kiara-agent/node.env`.

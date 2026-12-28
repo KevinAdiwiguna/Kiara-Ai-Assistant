@@ -629,7 +629,7 @@ func (s *Service) executeTool(ctx context.Context, session memory.Session, reque
 	toolCtx, cancel := context.WithTimeout(ctx, toolTimeout)
 	defer cancel()
 
-	output, err := s.registry.ExecuteIn(toolCtx, call.Function.Name, call.Function.Arguments, buildToolExecuteOptions(session, request, guest))
+	output, err := s.executeRegistryTool(toolCtx, call.Function.Name, call.Function.Arguments, buildToolExecuteOptions(session, request, guest), false)
 	if err != nil {
 		return truncateToolHistory("tool error: " + err.Error())
 	}

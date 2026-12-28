@@ -208,7 +208,7 @@ func (s *Service) startBackgroundTool(session memory.Session, request ipc.ChatRe
 		if !s.markBackgroundRunning(job) {
 			return
 		}
-		output, err := s.registry.ExecuteIn(tools.WithBackgroundExecution(jobCtx), call.Function.Name, call.Function.Arguments, options)
+		output, err := s.executeRegistryTool(jobCtx, call.Function.Name, call.Function.Arguments, options, true)
 		// Beberapa tool (mis. shell_exec) mengembalikan output timeout sendiri
 		// dengan error nil. Context job tetap sumber kebenaran untuk timeout/cancel.
 		if jobCtx.Err() != nil {

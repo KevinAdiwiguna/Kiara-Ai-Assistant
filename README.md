@@ -5,6 +5,7 @@ Kiara Agent adalah asisten AI pribadi lokal untuk Linux (Arch/CachyOS + Hyprland
 - **`kiara-agentd`** — daemon Go yang menyimpan sesi, memori, konfigurasi, menjalankan tool, dan melayani IPC Unix socket `/tmp/kiara-agent.sock`.
 - **`agent`** — CLI client untuk chat interaktif/one-shot dan mengelola konfigurasi lewat daemon.
 - **`discord-bridge`** — bridge Bun/TypeScript untuk chat teks Discord, voice channel, musik, heartbeat, dan Web Control UI lokal.
+- **`agent-node`** — local node opsional di PC untuk mengeksekusi tool yang butuh akses lokal (desktop, file, shell, wallpaper) ketika core berjalan di VPS.
 
 Konfigurasi utama disimpan di SQLite `~/.local/share/kiara-agent/agent.db` (mode WAL), bukan di file statis. Environment variable hanya dipakai untuk opsi operasional dan override tertentu.
 
@@ -83,12 +84,14 @@ Web Control UI tersedia di [http://127.0.0.1:7985/config](http://127.0.0.1:7985/
 cmd/
   agent/                  CLI client (IPC)
   agentd/                 entrypoint daemon Go
+  agent-node/             local node HTTP server untuk tool PC (dipanggil daemon via Tailscale)
 internal/
   config/                 definisi key configs + masking
   daemon/                 orkestrasi chat, tool, heartbeat, auto-summary
     prompts/              prompt tertanam (skills.md, caelestia.md)
   db/                     koneksi SQLite, pragma, migrasi
   ipc/                    protokol, server, client Unix socket
+  localnode/              handler HTTP + allowlist tool untuk agent-node
   llm/                    client LLM OpenAI-compatible
   mcp/                    integrasi MCP
   memory/                 sesi, pesan, memori, visual memory
@@ -114,7 +117,7 @@ experiments/              arsip eksperimen lokal (di-ignore git)
 
 ## Dokumentasi Detail
 
-- [Arsitektur](docs/ARCHITECTURE.md) — diagram IPC, session/memori lintas sesi, pipeline voice, Web Control UI.
+- [Arsitektur](docs/ARCHITECTURE.md) — diagram IPC, session/memori lintas sesi, pipeline voice, Web Control UI, dan local node untuk akses PC dari VPS.
 - [Perintah](docs/COMMANDS.md) — command management `kiara`, CLI `agent`, slash/text command Discord, dan `agentd`.
 - [Konfigurasi](docs/CONFIGURATION.md) — key tabel `configs`, environment variable `.env.example`, dan catatan provider TTS (ElevenLabs/Cartesia).
 - [Katalog Fitur](docs/FEATURES.md) — peta lengkap fitur aktif, tools, hak akses, contoh skenario, dan catatan fitur deprecated/perlu setup.
