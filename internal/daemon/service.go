@@ -78,6 +78,9 @@ func NewService(ctx context.Context, database *sql.DB, socket, buildVersion stri
 	service.characterWorker = newCharacterWorker(service)
 	service.localNode = newLocalNodeClientFromEnv()
 	if service.localNode != nil {
+		if service.localNode.ShouldRoute("mcp_list_tools") {
+			registry.SetMCP(&localNodeMCPManager{client: service.localNode})
+		}
 		log.Printf("daemon: local node aktif di %s (%d tool diarahkan)", service.localNode.baseURL, len(service.localNode.tools))
 	}
 	registry.SetVoiceCommand(service.dispatchDiscordVoice)

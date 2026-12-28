@@ -82,6 +82,91 @@ func (r *Registry) SetVisualMemory(store *memory.VisualStore) {
 	r.visual = store
 }
 
+type VisionSource struct {
+	ImageDataURL string `json:"image_data_url"`
+	SourceKind   string `json:"source_kind"`
+	SourceLabel  string `json:"source_label"`
+	SourcePath   string `json:"source_path"`
+}
+
+// PrepareVisionSource mengambil gambar/screenshot/wallpaper dan menyiapkan
+// data URL JPEG. Dipakai oleh agent-node agar capture dilakukan di perangkat
+// lokal, sementara analisis model dan ingatan visual tetap di daemon.
+func PrepareVisionSource(ctx context.Context, rawArguments string, options ExecuteOptions) (VisionSource, error) {
+	if !options.IsOwner {
+		return VisionSource{}, errors.New("tool vision_look hanya tersedia untuk Owner")
+	}
+	var arguments visionLookArguments
+	if err := decodeArguments(rawArguments, &arguments); err != nil {
+		return VisionSource{}, err
+	}
+	action := strings.ToLower(strings.TrimSpace(arguments.Action))
+	if action == "" {
+		action = "image"
+	}
+	if action == "recall" || action == "memory" || action == "memories" || action == "compare" {
+		return VisionSource{}, fmt.Errorf("action vision_look %q tidak memerlukan capture lokal", arguments.Action)
+	}
+
+	imagePath := ""
+	sourceLabel := ""
+	sourceKind := action
+	sourcePath := ""
+	cleanup := func() {}
+	switch action {
+	case "image":
+		rawPath := strings.TrimSpace(arguments.Path)
+		if rawPath == "" {
+			return VisionSource{}, errors.New("path wajib diisi untuk vision_look action image")
+		}
+		resolved, err := resolveManagedPath(options.Cwd, rawPath)
+		if err != nil {
+			return VisionSource{}, err
+		}
+		imagePath = resolved
+		sourceLabel = "gambar " + filepath.Base(resolved)
+		sourceKind = "image"
+		sourcePath = resolved
+	case "screen", "screenshot":
+		if monitor := strings.TrimSpace(arguments.Monitor); monitor != "" && !strings.EqualFold(monitor, "all") {
+			if _, err := cleanDesktopValue("monitor", monitor); err != nil {
+				return VisionSource{}, err
+			}
+		}
+		path, label, cleanupFn, err := captureVisionScreenshot(ctx, arguments.Monitor)
+		if err != nil {
+			return VisionSource{}, err
+		}
+		imagePath = path
+		sourceLabel = label
+		sourceKind = "screen"
+		cleanup = cleanupFn
+	case "wallpaper":
+		path, err := activeWallpaperPath(ctx)
+		if err != nil {
+			return VisionSource{}, err
+		}
+		imagePath = path
+		sourceLabel = "wallpaper aktif " + filepath.Base(path)
+		sourceKind = "wallpaper"
+		sourcePath = path
+	default:
+		return VisionSource{}, fmt.Errorf("action vision_look tidak dikenal: %q (gunakan image, screen, wallpaper, recall, atau compare)", arguments.Action)
+	}
+	defer cleanup()
+
+	dataURL, err := prepareVisionImage(ctx, imagePath)
+	if err != nil {
+		return VisionSource{}, err
+	}
+	return VisionSource{
+		ImageDataURL: dataURL,
+		SourceKind:   sourceKind,
+		SourceLabel:  sourceLabel,
+		SourcePath:   sourcePath,
+	}, nil
+}
+
 func (r *Registry) visionLook(ctx context.Context, rawArguments string, options ExecuteOptions) (string, error) {
 	if !options.IsOwner {
 		return "", errors.New("tool vision_look hanya tersedia untuk Owner")
@@ -103,58 +188,39 @@ func (r *Registry) visionLook(ctx context.Context, rawArguments string, options 
 	case "compare":
 		return r.visionCompare(ctx, arguments)
 	}
-
-	imagePath := ""
-	sourceLabel := ""
-	sourceKind := action
-	sourcePath := ""
-	cleanup := func() {}
-	switch action {
-	case "image":
-		rawPath := strings.TrimSpace(arguments.Path)
-		if rawPath == "" {
-			return "", errors.New("path wajib diisi untuk vision_look action image")
-		}
-		resolved, err := resolveManagedPath(options.Cwd, rawPath)
-		if err != nil {
-			return "", err
-		}
-		imagePath = resolved
-		sourceLabel = "gambar " + filepath.Base(resolved)
-		sourceKind = "image"
-		sourcePath = resolved
-	case "screen", "screenshot":
-		if monitor := strings.TrimSpace(arguments.Monitor); monitor != "" && !strings.EqualFold(monitor, "all") {
-			if _, err := cleanDesktopValue("monitor", monitor); err != nil {
-				return "", err
-			}
-		}
-		path, label, cleanupFn, err := captureVisionScreenshot(ctx, arguments.Monitor)
-		if err != nil {
-			return "", err
-		}
-		imagePath = path
-		sourceLabel = label
-		sourceKind = "screen"
-		cleanup = cleanupFn
-	case "wallpaper":
-		path, err := activeWallpaperPath(ctx)
-		if err != nil {
-			return "", err
-		}
-		imagePath = path
-		sourceLabel = "wallpaper aktif " + filepath.Base(path)
-		sourceKind = "wallpaper"
-		sourcePath = path
-	default:
-		return "", fmt.Errorf("action vision_look tidak dikenal: %q (gunakan image, screen, wallpaper, recall, atau compare)", arguments.Action)
-	}
-	defer cleanup()
-
-	dataURL, err := prepareVisionImage(ctx, imagePath)
+	source, err := PrepareVisionSource(ctx, rawArguments, options)
 	if err != nil {
 		return "", err
 	}
+	return r.VisionLookFromSource(ctx, rawArguments, source, options)
+}
+
+// VisionLookFromSource menyelesaikan analisis model vision dan penyimpanan
+// ingatan visual dari gambar yang sudah disiapkan (mis. oleh local node).
+func (r *Registry) VisionLookFromSource(ctx context.Context, rawArguments string, source VisionSource, options ExecuteOptions) (string, error) {
+	if !options.IsOwner {
+		return "", errors.New("tool vision_look hanya tersedia untuk Owner")
+	}
+	if r.vision == nil {
+		return "", errors.New("kemampuan vision belum dikonfigurasi di agentd")
+	}
+	if strings.TrimSpace(source.ImageDataURL) == "" {
+		return "", errors.New("sumber gambar vision kosong")
+	}
+	var arguments visionLookArguments
+	if err := decodeArguments(rawArguments, &arguments); err != nil {
+		return "", err
+	}
+	sourceKind := strings.ToLower(strings.TrimSpace(source.SourceKind))
+	if sourceKind == "" {
+		sourceKind = "image"
+	}
+	sourceLabel := strings.TrimSpace(source.SourceLabel)
+	if sourceLabel == "" {
+		sourceLabel = "gambar"
+	}
+	sourcePath := strings.TrimSpace(source.SourcePath)
+	dataURL := source.ImageDataURL
 
 	var reference *memory.VisualMemory
 	var referenceDataURL string

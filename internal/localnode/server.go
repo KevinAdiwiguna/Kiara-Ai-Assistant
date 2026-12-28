@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	DefaultTools           = "fs_manage,shell_exec,linux_exec,desktop_ctl,desktop_control,caelestia_ctl,caelestia_control,set_wallpaper,image_edit"
+	DefaultTools           = "fs_manage,shell_exec,linux_exec,desktop_ctl,desktop_control,caelestia_ctl,caelestia_control,set_wallpaper,image_edit,vision_look,mcp_list_tools,mcp_call_tool"
 	maxRequestBodyBytes    = 8 << 20
 	maxErrorBodyRunes      = 4000
 	defaultLocalNodeSource = "local-node"
@@ -60,6 +60,12 @@ type HealthResponse struct {
 	OK    bool     `json:"ok"`
 	Tools []string `json:"tools"`
 	Home  string   `json:"home,omitempty"`
+}
+
+type VisionSourceResponse struct {
+	OK     bool               `json:"ok"`
+	Source tools.VisionSource `json:"source,omitempty"`
+	Error  string             `json:"error,omitempty"`
 }
 
 func ParseTools(raw string) map[string]bool {
@@ -116,6 +122,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("POST /execute", s.handleExecute)
+	mux.HandleFunc("POST /vision/source", s.handleVisionSource)
 	return mux
 }
 
@@ -232,6 +239,46 @@ func (s *Server) handleExecute(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	writeJSON(writer, http.StatusOK, ExecuteResponse{OK: true, Output: output})
+}
+
+func (s *Server) handleVisionSource(writer http.ResponseWriter, request *http.Request) {
+	if !s.authorized(request) {
+		writeJSON(writer, http.StatusUnauthorized, VisionSourceResponse{OK: false, Error: "token tidak valid"})
+		return
+	}
+	request.Body = http.MaxBytesReader(writer, request.Body, maxRequestBodyBytes)
+	var payload ExecuteRequest
+	if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+		writeJSON(writer, http.StatusBadRequest, VisionSourceResponse{OK: false, Error: "payload JSON tidak valid"})
+		return
+	}
+	if !payload.IsOwner {
+		writeJSON(writer, http.StatusForbidden, VisionSourceResponse{OK: false, Error: "tool lokal hanya tersedia untuk Owner"})
+		return
+	}
+	if !s.allowedTools["vision_look"] {
+		writeJSON(writer, http.StatusForbidden, VisionSourceResponse{OK: false, Error: "vision_look tidak diizinkan di local node"})
+		return
+	}
+	cwd := s.resolveCwd(payload.Cwd)
+	source := strings.TrimSpace(payload.Source)
+	if source == "" {
+		source = defaultLocalNodeSource
+	}
+	s.logger.Printf("prepare vision source source=%s session=%s", source, payload.SessionID)
+	result, err := tools.PrepareVisionSource(request.Context(), payload.Arguments, tools.ExecuteOptions{
+		Cwd:       cwd,
+		Source:    source,
+		SessionID: payload.SessionID,
+		UserID:    payload.UserID,
+		UserName:  payload.UserName,
+		IsOwner:   payload.IsOwner,
+	})
+	if err != nil {
+		writeJSON(writer, http.StatusOK, VisionSourceResponse{OK: false, Error: truncateRunes(err.Error(), maxErrorBodyRunes)})
+		return
+	}
+	writeJSON(writer, http.StatusOK, VisionSourceResponse{OK: true, Source: result})
 }
 
 // ExecuteLocal is a small helper for tests or embedding; it mirrors the HTTP

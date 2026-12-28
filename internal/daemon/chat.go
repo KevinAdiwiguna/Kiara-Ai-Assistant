@@ -126,6 +126,9 @@ func (s *Service) chat(ctx context.Context, conn *ipc.Conn, requestID string, re
 		}
 	}
 	systemPrompt := buildSystemPromptForOrigin(s.cfg.Persona(ctx), session, memories, isGuest, request.Origin, characterBlock)
+	if s.localNode != nil {
+		systemPrompt += "\n\n[Konteks Deployment]\n- Core Kiara (agentd dan Discord bridge) berjalan di VPS Linux, bukan di PC/laptop Owner.\n- Akses ke perangkat Owner (shell, file, desktop Hyprland/Caelestia, wallpaper, gambar/vision, dan MCP lokal) dieksekusi oleh local node di PC Owner.\n- Jika ditanya di mana kamu berjalan atau apakah kamu di VPS, jelaskan bahwa core agent berjalan di VPS dan akses ke perangkat dilakukan lewat local node; jangan mengklaim kamu berjalan di laptop/PC lokal."
+	}
 	if !isGuest {
 		systemPrompt += crossSessionSummariesPrompt(summaries)
 	}

@@ -73,7 +73,7 @@ Catatan perilaku:
 | `KIARA_SOCKET` | `/tmp/kiara-agent.sock` | Path Unix socket IPC |
 | `KIARA_LOCAL_NODE_URL` | kosong | Opsional; URL `agent-node` di PC, mis. `http://100.117.33.52:7986`. Kosong = local node nonaktif (tool dieksekusi di VPS) |
 | `KIARA_LOCAL_NODE_TOKEN` | kosong | Token Bearer untuk `agent-node`; wajib diisi bersama URL agar routing aktif |
-| `KIARA_LOCAL_NODE_TOOLS` | `fs_manage,shell_exec,linux_exec,desktop_ctl,desktop_control,caelestia_ctl,caelestia_control,set_wallpaper,image_edit` | Daftar tool yang diarahkan ke PC (`none`/`off` menonaktifkan routing) |
+| `KIARA_LOCAL_NODE_TOOLS` | `fs_manage,shell_exec,linux_exec,desktop_ctl,desktop_control,caelestia_ctl,caelestia_control,set_wallpaper,image_edit,vision_look,mcp_list_tools,mcp_call_tool` | Daftar tool yang diarahkan ke PC (`none`/`off` menonaktifkan routing) |
 | `KIARA_NODE_LISTEN` | `127.0.0.1:7986` | Alamat listen `agent-node` di PC; untuk hybrid gunakan IP Tailscale PC |
 | `KIARA_NODE_TOKEN` | kosong | Token Bearer `agent-node`; wajib sama dengan `KIARA_LOCAL_NODE_TOKEN` di daemon |
 | `KIARA_NODE_TOOLS` | sama dengan default `KIARA_LOCAL_NODE_TOOLS` | Allowlist tool yang boleh dieksekusi `agent-node` (`none` menolak semua) |

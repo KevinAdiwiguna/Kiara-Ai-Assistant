@@ -9,10 +9,13 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/KevinAdiwiguna/Kiara-Ai-Assistant/internal/localnode"
+	"github.com/KevinAdiwiguna/Kiara-Ai-Assistant/internal/mcp"
+	"github.com/KevinAdiwiguna/Kiara-Ai-Assistant/internal/tools"
 )
 
 const (
@@ -32,9 +35,31 @@ func main() {
 	}
 	toolsRaw := os.Getenv("KIARA_NODE_TOOLS")
 	allowedTools := localnode.ParseTools(toolsRaw)
+	nodeCtx, cancelNode := context.WithCancel(context.Background())
+	registry := tools.NewRegistry(nil)
+	var mcpManager *mcp.Manager
+	if manager, err := mcp.Load(mcp.ConfigPath(), logger); err != nil {
+		logger.Printf("mcp: gagal memuat config lokal: %v", err)
+	} else if manager != nil {
+		manager.Start(nodeCtx)
+		registry.SetMCP(manager)
+		mcpManager = manager
+		logger.Printf("mcp: server lokal dimuat dari %s", mcp.ConfigPath())
+	}
+	var stopOnce sync.Once
+	stopResources := func() {
+		stopOnce.Do(func() {
+			cancelNode()
+			if mcpManager != nil {
+				mcpManager.Close()
+			}
+		})
+	}
+	defer stopResources()
 	server, err := localnode.New(localnode.Config{
 		Token:        token,
 		AllowedTools: allowedTools,
+		Registry:     registry,
 		Logger:       logger,
 	})
 	if err != nil {
@@ -61,6 +86,7 @@ func main() {
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		_ = httpServer.Shutdown(ctx)
+		stopResources()
 	}()
 
 	if err := httpServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {

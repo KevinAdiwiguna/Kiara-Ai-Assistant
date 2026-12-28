@@ -134,7 +134,9 @@ Discord / HP / Laptop / Browser (Tailscale)
 
 - Di daemon VPS: `KIARA_LOCAL_NODE_URL`, `KIARA_LOCAL_NODE_TOKEN`, opsional `KIARA_LOCAL_NODE_TOOLS`. Jika URL/token kosong, semua tool tetap dieksekusi lokal di VPS seperti mode all-in-one.
 - Di PC: `KIARA_NODE_LISTEN` (disarankan IP Tailscale PC, mis. `100.117.33.52:7986`), `KIARA_NODE_TOKEN`, opsional `KIARA_NODE_TOOLS`.
-- Tool yang diarahkan default: `fs_manage`, `shell_exec`/`linux_exec`, `desktop_ctl`/`desktop_control`, `caelestia_ctl`/`caelestia_control`, `set_wallpaper`, `image_edit`. Tool lain (`memory_save`, `lyrics_lookup`, `music_ctl`, MCP, dll.) tetap di VPS.
+- Tool yang diarahkan default: `fs_manage`, `shell_exec`/`linux_exec`, `desktop_ctl`/`desktop_control`, `caelestia_ctl`/`caelestia_control`, `set_wallpaper`, `image_edit`, `vision_look` (capture gambar/screenshot/wallpaper lokal), dan `mcp_list_tools`/`mcp_call_tool` (server MCP di PC). Tool lain (`memory_save`, `lyrics_lookup`, `music_ctl`, dll.) tetap di VPS.
+- `vision_look` dipecah dua tahap: `agent-node` mengambil screenshot/wallpaper/membaca gambar dan mengirim JPEG siap pakai lewat `POST /vision/source`; daemon VPS lalu memanggil model vision dan menyimpan ingatan visual. Action `recall`/`compare` tetap langsung di VPS. Heartbeat `screen_peek` juga memakai jalur local node ini.
+- MCP lokal: `agent-node` memuat `~/.config/kiara-agent/mcp.json` di PC dan menjalankan server MCP; daemon VPS mengekspos tool `mcp_list_tools`/`mcp_call_tool` lalu meneruskan panggilan lewat `/execute`.
 - `fs_manage`/`shell_exec`/`desktop_ctl` lokal hanya menerima request Owner; Guest ditolak sebelum routing. `agent-node` juga memvalidasi token dan allowlist tool.
 - Jika PC offline, tool lokal gagal cepat dengan error jelas dan tidak jatuh ke eksekusi VPS.
 - `cwd` sesi yang tidak ada di PC (mis. `/home/kiara`) dipetakan/fallback ke home lokal agar path relatif tetap bekerja.

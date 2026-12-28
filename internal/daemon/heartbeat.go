@@ -347,11 +347,11 @@ func (s *Service) heartbeatScreenObservation(ctx context.Context, sessionID stri
 	}
 	visionCtx, cancel := context.WithTimeout(ctx, heartbeatVisionTimeout)
 	defer cancel()
-	output, err := s.registry.ExecuteIn(visionCtx, "vision_look", string(rawArguments), tools.ExecuteOptions{
+	output, err := s.executeRegistryTool(visionCtx, "vision_look", string(rawArguments), tools.ExecuteOptions{
 		Source:    "heartbeat",
 		SessionID: sessionID,
 		IsOwner:   true,
-	})
+	}, false)
 	if err != nil {
 		log.Printf("heartbeat: snapshot layar dilewati: %v", err)
 		return ""

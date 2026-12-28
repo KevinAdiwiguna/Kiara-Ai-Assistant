@@ -28,12 +28,12 @@ func TestLocalNodeClientConfigurationAndRouting(t *testing.T) {
 	if client.baseURL != "http://100.117.33.52:7986" {
 		t.Fatalf("unexpected baseURL: %q", client.baseURL)
 	}
-	for _, name := range []string{"shell_exec", "linux_exec", "fs_manage", "desktop_ctl", "caelestia_control", "set_wallpaper", "image_edit"} {
+	for _, name := range []string{"shell_exec", "linux_exec", "fs_manage", "desktop_ctl", "caelestia_control", "set_wallpaper", "image_edit", "vision_look", "mcp_list_tools", "mcp_call_tool"} {
 		if !client.ShouldRoute(name) {
 			t.Fatalf("expected %s to route to local node", name)
 		}
 	}
-	for _, name := range []string{"memory_save", "lyrics_lookup", "music_ctl", "vision_look"} {
+	for _, name := range []string{"memory_save", "lyrics_lookup", "music_ctl"} {
 		if client.ShouldRoute(name) {
 			t.Fatalf("did not expect %s to route to local node", name)
 		}
@@ -126,5 +126,104 @@ func TestLocalNodeClientErrorMapping(t *testing.T) {
 	client = newLocalNodeClientFromEnv()
 	if _, err := client.Execute(context.Background(), "shell_exec", `{}`, tools.ExecuteOptions{IsOwner: true}, false); err == nil || !strings.Contains(err.Error(), "menolak permintaan") {
 		t.Fatalf("expected status error, got %v", err)
+	}
+}
+
+func TestLocalNodeVisionCaptureAndAnalysis(t *testing.T) {
+	sourceCalls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/vision/source" {
+			writer.WriteHeader(http.StatusNotFound)
+			return
+		}
+		sourceCalls++
+		var received localNodeExecuteRequest
+		_ = json.NewDecoder(request.Body).Decode(&received)
+		if !received.IsOwner || received.Tool != "vision_look" {
+			t.Errorf("unexpected vision payload: %+v", received)
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"ok":true,"source":{"image_data_url":"data:image/jpeg;base64,AA==","source_kind":"screen","source_label":"screenshot monitor eDP-1"}}`))
+	}))
+	defer server.Close()
+
+	t.Setenv("KIARA_LOCAL_NODE_URL", server.URL)
+	t.Setenv("KIARA_LOCAL_NODE_TOKEN", "token-vision")
+	t.Setenv("KIARA_LOCAL_NODE_TOOLS", "")
+	client := newLocalNodeClientFromEnv()
+	if client == nil {
+		t.Fatal("client should be enabled")
+	}
+	registry := tools.NewRegistry(nil)
+	var captured tools.VisionRequest
+	registry.SetVisionAnalyzer(func(_ context.Context, request tools.VisionRequest) (string, error) {
+		captured = request
+		return "layar menampilkan terminal.", nil
+	})
+	service := &Service{registry: registry, localNode: client}
+	output, err := service.executeRegistryTool(context.Background(), "vision_look", `{"action":"screen","question":"apa yang terlihat?"}`, tools.ExecuteOptions{
+		Source:    "discord",
+		SessionID: "sesi-vision",
+		IsOwner:   true,
+	}, false)
+	if err != nil {
+		t.Fatalf("vision via local node: %v", err)
+	}
+	if sourceCalls != 1 {
+		t.Fatalf("sourceCalls = %d, want 1", sourceCalls)
+	}
+	if !strings.Contains(output, "layar menampilkan terminal.") || !strings.Contains(output, "screenshot monitor eDP-1") {
+		t.Fatalf("unexpected vision output: %q", output)
+	}
+	if captured.Question != "apa yang terlihat?" || !strings.Contains(captured.Source, "screenshot") || captured.ImageDataURL != "data:image/jpeg;base64,AA==" {
+		t.Fatalf("unexpected analyzer request: %+v", captured)
+	}
+
+	sourceCalls = 0
+	if _, err := service.executeRegistryTool(context.Background(), "vision_look", `{"action":"recall"}`, tools.ExecuteOptions{IsOwner: true}, false); err == nil {
+		t.Fatal("expected recall error without visual memory store")
+	}
+	if sourceCalls != 0 {
+		t.Fatalf("recall should stay on VPS without calling local node, sourceCalls=%d", sourceCalls)
+	}
+}
+
+func TestLocalNodeMCPProxy(t *testing.T) {
+	var calls []localNodeExecuteRequest
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var received localNodeExecuteRequest
+		_ = json.NewDecoder(request.Body).Decode(&received)
+		calls = append(calls, received)
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"ok":true,"output":"hasil mcp"}`))
+	}))
+	defer server.Close()
+
+	t.Setenv("KIARA_LOCAL_NODE_URL", server.URL)
+	t.Setenv("KIARA_LOCAL_NODE_TOKEN", "token-mcp")
+	t.Setenv("KIARA_LOCAL_NODE_TOOLS", "")
+	client := newLocalNodeClientFromEnv()
+	manager := &localNodeMCPManager{client: client}
+	registry := tools.NewRegistry(nil)
+	registry.SetMCP(manager)
+	if !registry.HasMCP() {
+		t.Fatal("registry should report MCP available through local node")
+	}
+	output, err := manager.ListTools(context.Background(), "figcraft", "echo")
+	if err != nil || output != "hasil mcp" {
+		t.Fatalf("ListTools output=%q err=%v", output, err)
+	}
+	output, err = manager.CallTool(context.Background(), "figcraft", "echo", `{"text":"halo"}`)
+	if err != nil || output != "hasil mcp" {
+		t.Fatalf("CallTool output=%q err=%v", output, err)
+	}
+	if len(calls) != 2 {
+		t.Fatalf("calls = %d, want 2", len(calls))
+	}
+	if calls[0].Tool != "mcp_list_tools" || !calls[0].IsOwner || !strings.Contains(calls[0].Arguments, `"figcraft"`) {
+		t.Fatalf("unexpected list call: %+v", calls[0])
+	}
+	if calls[1].Tool != "mcp_call_tool" || !strings.Contains(calls[1].Arguments, `"halo"`) {
+		t.Fatalf("unexpected call payload: %+v", calls[1])
 	}
 }

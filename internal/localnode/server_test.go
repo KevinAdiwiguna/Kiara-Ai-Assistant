@@ -4,10 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -165,12 +171,96 @@ func TestExecuteLocalOwnerAndAllowlist(t *testing.T) {
 	}
 }
 
+func TestVisionSourceEndpoint(t *testing.T) {
+	if _, ffmpegErr := exec.LookPath("ffmpeg"); ffmpegErr != nil {
+		if _, magickErr := exec.LookPath("magick"); magickErr != nil {
+			t.Skip("ffmpeg/magick tidak tersedia untuk konversi gambar")
+		}
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatalf("home dir: %v", err)
+	}
+	registry := tools.NewRegistry(nil)
+	server, err := New(Config{
+		Token:        testNodeToken,
+		AllowedTools: ParseTools("vision_look"),
+		Registry:     registry,
+		Logger:       log.New(io.Discard, "", 0),
+		Home:         home,
+	})
+	if err != nil {
+		t.Fatalf("new local node: %v", err)
+	}
+	fixtureDir, err := os.MkdirTemp(home, ".kiara-localnode-vision-*")
+	if err != nil {
+		t.Fatalf("temp fixture dir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(fixtureDir) })
+	fixture := filepath.Join(fixtureDir, "fixture.png")
+	file, err := os.Create(fixture)
+	if err != nil {
+		t.Fatalf("create fixture: %v", err)
+	}
+	picture := image.NewRGBA(image.Rect(0, 0, 32, 32))
+	for y := 0; y < 32; y++ {
+		for x := 0; x < 32; x++ {
+			picture.SetRGBA(x, y, color.RGBA{R: 20, G: 140, B: 220, A: 255})
+		}
+	}
+	if err := png.Encode(file, picture); err != nil {
+		_ = file.Close()
+		t.Fatalf("encode fixture: %v", err)
+	}
+	_ = file.Close()
+
+	httpServer := httptest.NewServer(server.Handler())
+	defer httpServer.Close()
+	postVision := func(token string, owner bool) (*http.Response, VisionSourceResponse) {
+		body, _ := json.Marshal(ExecuteRequest{
+			Tool:      "vision_look",
+			Arguments: `{"action":"image","path":"` + fixture + `"}`,
+			Cwd:       home,
+			IsOwner:   owner,
+		})
+		request, _ := http.NewRequest(http.MethodPost, httpServer.URL+"/vision/source", bytes.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			request.Header.Set("Authorization", "Bearer "+token)
+		}
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatalf("vision request: %v", err)
+		}
+		defer response.Body.Close()
+		var decoded VisionSourceResponse
+		_ = json.NewDecoder(response.Body).Decode(&decoded)
+		return response, decoded
+	}
+
+	response, _ := postVision("", true)
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthorized vision status = %d, want 401", response.StatusCode)
+	}
+	response, _ = postVision(testNodeToken, false)
+	if response.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-owner vision status = %d, want 403", response.StatusCode)
+	}
+	response, decoded := postVision(testNodeToken, true)
+	if response.StatusCode != http.StatusOK || !decoded.OK {
+		t.Fatalf("vision source failed: status=%d payload=%+v", response.StatusCode, decoded)
+	}
+	if decoded.Source.SourceKind != "image" || !strings.HasPrefix(decoded.Source.ImageDataURL, "data:image/jpeg;base64,") {
+		t.Fatalf("unexpected vision source: %+v", decoded.Source)
+	}
+}
+
 func TestParseTools(t *testing.T) {
 	if len(ParseTools("none")) != 0 {
 		t.Fatal("none should disable all tools")
 	}
 	defaults := ParseTools("")
-	if !defaults["shell_exec"] || !defaults["desktop_ctl"] {
+	if !defaults["shell_exec"] || !defaults["desktop_ctl"] || !defaults["vision_look"] || !defaults["mcp_call_tool"] {
 		t.Fatalf("default tools missing expected entries: %+v", defaults)
 	}
 	custom := ParseTools("shell_exec, fs_manage")
