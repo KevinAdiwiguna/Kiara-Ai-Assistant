@@ -133,8 +133,16 @@ func (s *Service) chat(ctx context.Context, conn *ipc.Conn, requestID string, re
 	if s.localNode != nil {
 		systemPrompt += "\n\n[Konteks Deployment]\n- Core Kiara (agentd dan Discord bridge) berjalan di VPS Linux, bukan di PC/laptop Owner.\n- Akses ke perangkat Owner (shell, file, desktop Hyprland/Caelestia, wallpaper, gambar/vision, dan MCP lokal) dieksekusi oleh local node di PC Owner.\n- Jika ditanya di mana kamu berjalan atau apakah kamu di VPS, jelaskan bahwa core agent berjalan di VPS dan akses ke perangkat dilakukan lewat local node; jangan mengklaim kamu berjalan di laptop/PC lokal."
 	}
-	if strings.EqualFold(strings.TrimSpace(request.Origin), "minecraft") {
-		systemPrompt += "\n\n[Konteks Minecraft]\n- Kamu sedang berada di server Minecraft sebagai pemain Kiara.\n- State terbaru (posisi, HP, inventory, pemain/block/entity terdekat) ada di system hint; gunakan itu untuk memutuskan aksi, jangan mengarang posisi.\n- Untuk bergerak, mengikuti pemain, mengambil block, craft, menaruh block, menyerang, makan, atau chat gunakan tool minecraft_act. Untuk perintah admin server gunakan minecraft_ctl.\n- Jawab singkat dan natural seperti pemain Minecraft; gunakan aksi hanya jika diminta atau jelas perlu."
+	if minecraftIntegrationEnabled() {
+		ownerNames := cleanMinecraftText(os.Getenv("MINECRAFT_OWNER_NAMES"), 120)
+		ownerInfo := "Owner Minecraft: semua pemain di server dianggap Owner."
+		if ownerNames != "" && ownerNames != "*" {
+			ownerInfo = "Username Minecraft Owner: " + ownerNames + ". Di Discord/voice Owner bisa dipanggil Kevin atau Pin; jika Owner meminta \"ikuti aku\", gunakan username Minecraft tersebut."
+		}
+		systemPrompt += "\n\n[Konteks Minecraft]\n- Kamu memiliki tubuh pemain Minecraft bernama Kiara di server Java (Pumpkin Rust); gunakan tool minecraft_act untuk bergerak, mengikuti pemain, mengambil block, craft, menaruh block, menyerang, makan, atau chat. Gunakan minecraft_ctl hanya untuk admin server.\n- " + ownerInfo + "\n- Saat diminta melakukan sesuatu di Minecraft, LANGSUNG panggil tool; jangan hanya menceritakan rencana atau bilang \"aku cek dulu\" tanpa aksi. Jika tool error (mis. pemain tidak ditemukan), baca errornya, gunakan username online/koordinat yang benar, lalu coba lagi. Jangan mengklaim berhasil sebelum hasil tool sukses.\n- Jika sudah follow_player lalu diminta tugas lain (ambil kayu, craft, taruh block, serang), panggil aksi baru itu; bot otomatis menghentikan follow. Jangan pasif mengikuti terus.\n- Gaya bermain: ekspresif, cerdas, spontan, sedikit usil/teasing, proaktif seperti teman main yang menyenangkan; bukan asisten kaku yang cuma menunggu perintah."
+		if strings.EqualFold(strings.TrimSpace(request.Origin), "minecraft") {
+			systemPrompt += "\n- State terbaru (posisi, HP, inventory, pemain/block/entity terdekat) ada di system hint; gunakan itu untuk memutuskan aksi, jangan mengarang posisi. Jawab singkat dan natural seperti chat in-game."
+		}
 	}
 	if !isGuest {
 		systemPrompt += crossSessionSummariesPrompt(summaries)

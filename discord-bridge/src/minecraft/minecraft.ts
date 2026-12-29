@@ -271,12 +271,17 @@ export class MinecraftController {
     }
     const isOwner = this.config.allPlayersOwner || this.config.ownerNames.has(username.toLowerCase());
     const state = this.describeState();
+    const ownerLine = this.config.allPlayersOwner
+      ? "Owner Minecraft: semua pemain dianggap Owner."
+      : `Username Minecraft Owner: ${[...this.config.ownerNames].join(", ")}.`;
     const systemHint = [
       "[State Minecraft]",
       state,
       "",
+      ownerLine,
       "Gunakan state di atas untuk memutuskan aksi. Kamu bisa memakai minecraft_act untuk bergerak, mengikuti pemain, mengambil block, craft, menaruh block, menyerang, makan, atau chat.",
-      "Jawab singkat seperti chat in-game; jangan mengulang state mentah.",
+      "Saat disuruh melakukan sesuatu, LANGSUNG panggil tool; jangan cuma menceritakan rencana. Jika tool error (mis. pemain tidak ditemukan), baca pesannya, pakai username online yang benar, lalu coba lagi. Jangan mengklaim berhasil sebelum tool sukses.",
+      "Gaya bermain: proaktif, ekspresif, sedikit usil dan spontan seperti teman main yang cerdas; jangan pasif cuma mengikuti terus. Jawab singkat seperti chat in-game; jangan mengulang state mentah.",
     ].join("\n");
     let resultText = "";
     try {
@@ -357,13 +362,19 @@ export class MinecraftController {
     const inventoryText = inventory.slice(0, 30).map((item) => `${item.name} x${item.count}`).join(", ");
     lines.push(`Inventory: ${inventoryText === "" ? "kosong" : inventoryText}`);
     const players = Object.values(bot.players) as Array<{ username: string; entity?: { position: any } | null }>;
-    const nearbyPlayers = players
-      .filter((player) => player.username !== bot.username && player.entity !== null && player.entity !== undefined)
+    const onlinePlayers = players
+      .filter((player) => player.username !== bot.username)
       .map((player) => {
-        const distance = player.entity?.position?.distanceTo(position) ?? 0;
+        if (player.entity === null || player.entity === undefined) {
+          return `${player.username} (online, belum terlihat)`;
+        }
+        const distance = player.entity.position?.distanceTo(position) ?? 0;
         return `${player.username} (jarak ${roundCoord(distance)})`;
       });
-    lines.push(`Pemain terdekat: ${nearbyPlayers.length > 0 ? nearbyPlayers.join(", ") : "tidak ada"}`);
+    lines.push(`Pemain online: ${onlinePlayers.length > 0 ? onlinePlayers.join(", ") : "tidak ada"}`);
+    if (!this.config.allPlayersOwner && this.config.ownerNames.size > 0) {
+      lines.push(`Owner Minecraft: ${[...this.config.ownerNames].join(", ")}`);
+    }
     const entities = Object.values(bot.entities) as Array<{ id: number; name?: string; type?: string; position?: any }>;
     const nearbyEntities = entities
       .filter((entity) => {
@@ -442,21 +453,23 @@ export class MinecraftController {
         await this.stopActions(bot);
         return "Semua aksi dihentikan.";
       case "follow_player": {
-        const playerName = readString("player");
-        if (playerName === "") {
+        const requested = readString("player");
+        if (requested === "") {
           throw new Error("player wajib diisi untuk follow_player");
         }
-        const target = (bot.players[playerName] as { entity?: any } | undefined)?.entity;
-        if (target === undefined || target === null) {
-          throw new Error(`pemain ${playerName} tidak terlihat`);
+        const resolved = this.resolveOnlinePlayer(bot, requested);
+        if (resolved === null) {
+          throw new Error(this.playerNotFoundMessage(bot, requested));
         }
-        bot.pathfinder.setGoal(new pathfinderModule.goals.GoalFollow(target, 2), true);
-        return `Mulai mengikuti ${playerName}.`;
+        await this.cancelCollectTask(bot);
+        bot.pathfinder.setGoal(new pathfinderModule.goals.GoalFollow(resolved.entity, 2), true);
+        return `Mulai mengikuti ${resolved.username}.`;
       }
       case "move_to": {
         const x = readNumber("x");
         const y = readNumber("y");
         const z = readNumber("z");
+        await this.cancelCollectTask(bot);
         bot.pathfinder.setGoal(new pathfinderModule.goals.GoalNear(x, y, z, 2));
         return `Bergerak ke ${roundCoord(x)}, ${roundCoord(y)}, ${roundCoord(z)}.`;
       }
@@ -470,9 +483,12 @@ export class MinecraftController {
           throw new Error(`block tidak dikenal: ${blockName}`);
         }
         const count = readCount(1, 32);
+        // Hentikan follow/goal lama agar bot benar-benar berhenti mengikuti
+        // pemain dan mulai mengumpulkan resource.
+        await this.stopActions(bot);
         const positions = bot.findBlocks({ matching: blockDef.id, maxDistance: 32, count }) as Array<any>;
         if (positions.length === 0) {
-          throw new Error(`tidak menemukan ${blockName} dalam jarak 32 blok`);
+          throw new Error(`tidak menemukan ${blockName} dalam jarak 32 blok. Pemain online: ${this.onlinePlayerNames(bot).join(", ") || "tidak ada"}`);
         }
         const blocks = positions.map((pos) => bot.blockAt(pos)).filter((block: any) => block !== null && block !== undefined);
         if (blocks.length === 0) {
@@ -485,7 +501,10 @@ export class MinecraftController {
             throw new Error(`collect_block ${blockName} melewati batas waktu ${collectTimeoutMs / 1000} detik`);
           }),
         ]);
-        return `Selesai mengambil ${blockName} (target ${blocks.length} blok).`;
+        const inventoryCount = (bot.inventory.items() as Array<any>)
+          .filter((item) => item.name === blockName || item.name.includes(blockName.replace(/^oak_log$/, "log")))
+          .reduce((total, item) => total + Number(item.count ?? 0), 0);
+        return `Selesai mengambil ${blockName} (target ${blocks.length} blok; inventory sekarang ${inventoryCount}).`;
       }
       case "craft_item": {
         const itemName = readString("item");
@@ -496,6 +515,7 @@ export class MinecraftController {
         if (itemDef === undefined) {
           throw new Error(`item tidak dikenal: ${itemName}`);
         }
+        await this.stopActions(bot);
         let table: any = null;
         let recipes = bot.recipesFor(itemDef.id, null, 1, null) as Array<any>;
         if (recipes.length === 0) {
@@ -526,6 +546,7 @@ export class MinecraftController {
         if (item === undefined) {
           throw new Error(`item ${itemName} tidak ada di inventory`);
         }
+        await this.stopActions(bot);
         const targetPos = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z));
         const target = bot.blockAt(targetPos);
         if (target !== null && target !== undefined && target.name !== "air" && target.name !== "cave_air") {
@@ -588,6 +609,7 @@ export class MinecraftController {
         if (target === undefined) {
           throw new Error(entityFilter !== "" ? `tidak ada ${entityFilter} dalam jarak 6 blok` : "tidak ada entity untuk diserang");
         }
+        await this.stopActions(bot);
         await bot.lookAt(target.position.offset(0, 1, 0));
         bot.attack(target);
         return `Menyerang ${target.name}.`;
@@ -595,12 +617,12 @@ export class MinecraftController {
       case "look_at": {
         const playerName = readString("player");
         if (playerName !== "") {
-          const target = (bot.players[playerName] as { entity?: any } | undefined)?.entity;
-          if (target === undefined || target === null) {
-            throw new Error(`pemain ${playerName} tidak terlihat`);
+          const resolved = this.resolveOnlinePlayer(bot, playerName);
+          if (resolved === null) {
+            throw new Error(this.playerNotFoundMessage(bot, playerName));
           }
-          await bot.lookAt(target.position.offset(0, 1.6, 0));
-          return `Melihat ke ${playerName}.`;
+          await bot.lookAt(resolved.entity.position.offset(0, 1.6, 0));
+          return `Melihat ke ${resolved.username}.`;
         }
         const x = readNumber("x");
         const y = readNumber("y");
@@ -621,21 +643,71 @@ export class MinecraftController {
     }
   }
 
-  private async stopActions(bot: AnyBot): Promise<void> {
+  private async cancelCurrentGoal(bot: AnyBot): Promise<void> {
     try {
       bot.pathfinder.setGoal(null);
     } catch {
       // ignorable
     }
-    try {
-      bot.clearControlStates();
-    } catch {
-      // ignorable
-    }
+  }
+
+  private async cancelCollectTask(bot: AnyBot): Promise<void> {
     try {
       await bot.collectBlock.cancelTask();
     } catch {
       // ignorable
     }
+  }
+
+  private async stopActions(bot: AnyBot): Promise<void> {
+    await this.cancelCurrentGoal(bot);
+    try {
+      bot.clearControlStates();
+    } catch {
+      // ignorable
+    }
+    await this.cancelCollectTask(bot);
+  }
+
+  private onlinePlayerNames(bot: AnyBot): string[] {
+    return (Object.values(bot.players) as Array<{ username: string }>)
+      .map((player) => player.username)
+      .filter((name) => name !== bot.username && typeof name === "string" && name.trim() !== "");
+  }
+
+  private resolveOnlinePlayer(bot: AnyBot, rawName: string): { username: string; entity: any } | null {
+    const requested = rawName.trim();
+    if (requested === "") {
+      return null;
+    }
+    const players = Object.values(bot.players) as Array<{ username: string; entity?: any | null }>;
+    const online = players.filter((player) => player.username !== bot.username && player.entity !== null && player.entity !== undefined);
+    const findEntity = (name: string): { username: string; entity: any } | null => {
+      const player = online.find((entry) => entry.username.toLowerCase() === name.toLowerCase());
+      return player === undefined ? null : { username: player.username, entity: player.entity };
+    };
+    const direct = findEntity(requested);
+    if (direct !== null) {
+      return direct;
+    }
+    // Owner di Discord/voice sering dipanggil "Kevin"/"Pin", sedangkan username
+    // Minecraft-nya bisa berbeda. Petakan alias itu ke username Owner yang dikonfigurasi.
+    const lower = requested.toLowerCase();
+    if ((lower === "kevin" || lower === "pin" || lower === "owner" || lower === "aku") && this.config.ownerNames.size === 1) {
+      const ownerName = [...this.config.ownerNames][0];
+      if (ownerName !== undefined) {
+        const mapped = findEntity(ownerName);
+        if (mapped !== null) {
+          return mapped;
+        }
+      }
+    }
+    return null;
+  }
+
+  private playerNotFoundMessage(bot: AnyBot, requested: string): string {
+    const names = this.onlinePlayerNames(bot);
+    const online = names.length > 0 ? names.join(", ") : "tidak ada";
+    return `pemain "${requested}" tidak ditemukan atau belum terlihat. Pemain online: ${online}. Gunakan username persis dari daftar itu.`;
   }
 }
