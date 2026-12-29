@@ -36,6 +36,8 @@ export interface MinecraftConfig {
   hotWindowMs: number;
   ownerNames: Set<string>;
   allPlayersOwner: boolean;
+  autonomyEnabled: boolean;
+  autonomyIntervalMs: number;
 }
 
 export interface MinecraftControllerDeps {
@@ -75,7 +77,10 @@ export function resolveMinecraftConfig(env: NodeJS.ProcessEnv = process.env): Mi
       }
     }
   }
-  return { host, port, username, version, sessionId, hotWindowMs, ownerNames, allPlayersOwner };
+  const autonomyRaw = (env.MINECRAFT_AUTONOMY_ENABLED ?? "").trim().toLowerCase();
+  const autonomyEnabled = ["true", "1", "yes", "on"].includes(autonomyRaw);
+  const autonomyIntervalMs = envInt(env, "MINECRAFT_AUTONOMY_INTERVAL_MS", 20_000);
+  return { host, port, username, version, sessionId, hotWindowMs, ownerNames, allPlayersOwner, autonomyEnabled, autonomyIntervalMs };
 }
 
 function roundCoord(value: number): number {
@@ -115,6 +120,7 @@ export class MinecraftController {
   private chatQueue: Promise<void> = Promise.resolve();
   private actionQueue: Promise<void> = Promise.resolve();
   private readonly hotUntil = new Map<string, number>();
+  private autonomyTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly deps: MinecraftControllerDeps) {}
 
@@ -128,6 +134,7 @@ export class MinecraftController {
     }
     this.stopped = false;
     this.connect();
+    this.scheduleAutonomy(this.config.autonomyIntervalMs);
   }
 
   stop(): void {
@@ -135,6 +142,10 @@ export class MinecraftController {
     if (this.reconnectTimer !== null) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
+    }
+    if (this.autonomyTimer !== null) {
+      clearTimeout(this.autonomyTimer);
+      this.autonomyTimer = null;
     }
     const bot = this.bot;
     this.bot = null;
@@ -395,6 +406,92 @@ export class MinecraftController {
     }
     lines.push(`Hujan: ${bot.isRaining === true ? "ya" : "tidak"}`);
     return lines.join("\n");
+  }
+
+  private onlineHumanNames(bot: AnyBot): string[] {
+    return (Object.values(bot.players) as Array<{ username?: string }>)
+      .map((player) => (typeof player.username === "string" ? player.username : ""))
+      .filter((name) => name !== "" && name !== bot.username);
+  }
+
+  private scheduleAutonomy(delayMs: number): void {
+    if (!this.config.autonomyEnabled || this.stopped || this.autonomyTimer !== null) {
+      return;
+    }
+    this.autonomyTimer = setTimeout(() => {
+      this.autonomyTimer = null;
+      void this.autonomyTick();
+    }, Math.max(1_000, delayMs));
+  }
+
+  private async autonomyTick(): Promise<void> {
+    try {
+      const bot = this.bot;
+      if (!this.stopped && bot !== null && bot.entity !== undefined && bot.entity !== null) {
+        const humans = this.onlineHumanNames(bot);
+        if (humans.length === 0) {
+          await this.runAutonomyTurn();
+        } else {
+          this.deps.logger.info(`minecraft autonomy: pause, pemain online: ${humans.join(", ")}`);
+        }
+      }
+    } catch (error) {
+      this.deps.logger.warn(`minecraft autonomy gagal: ${describeError(error)}`);
+    } finally {
+      if (!this.stopped) {
+        this.scheduleAutonomy(this.config.autonomyIntervalMs);
+      }
+    }
+  }
+
+  private async runAutonomyTurn(): Promise<void> {
+    const bot = this.bot;
+    if (bot === null) {
+      return;
+    }
+    const state = this.describeState();
+    const ownerLine = this.config.allPlayersOwner
+      ? "Owner Minecraft: semua pemain dianggap Owner."
+      : `Username Minecraft Owner: ${[...this.config.ownerNames].join(", ")}.`;
+    const systemHint = [
+      "[State Minecraft]",
+      state,
+      "",
+      ownerLine,
+      "[Mode Otonom — Server Kosong]",
+      "Tidak ada pemain manusia lain di server. Kamu bermain sendiri sebagai Kiara.",
+      "Tujuan: main mandiri yang bermakna dan bertahap—kumpulkan resource, craft tools, bangun/rapikan tempat tinggal, eksplorasi aman, berburu mob bila perlu, dan pelajari kesalahan sebelumnya.",
+      "Pilih SATU langkah kecil yang nyata dan langsung panggil tool minecraft_act. Jangan memakai minecraft_ctl/admin. Jangan mengklaim berhasil sebelum tool mengembalikan sukses.",
+      "Lanjutkan rencana dari riwayat sesi. Jika aksi gagal, baca error-nya dan coba alternatif lain; jangan menyerah hanya karena satu error.",
+      "Di akhir balasan tulis ringkas: 'Rencana: ... | Progres: ...' agar langkah berikutnya nyambung.",
+    ].join("\n");
+    try {
+      const response = await this.deps.daemon.call(
+        "chat",
+        {
+          session_id: this.config.sessionId,
+          content: "[Otonomi] Server kosong. Lanjutkan aktivitas mandiri Kiara selangkah demi selangkah.",
+          user_id: "minecraft:kiara",
+          user_name: "Kiara",
+          is_owner: true,
+          is_direct_mention: true,
+          origin: "minecraft",
+          system_hint: systemHint,
+        },
+        { timeoutMs: chatTimeoutMs, idleTimeoutMs: chatTimeoutMs },
+      );
+      const result = parseChatResult(response.payload);
+      const rawContent = sanitizeDSML(result.content).trim();
+      if (result.silent || rawContent === "" || rawContent === "[SILENT]") {
+        this.deps.logger.info("minecraft autonomy: memilih diam");
+        return;
+      }
+      const marker = parseTextOnlyResponse(rawContent);
+      const summary = (marker.textOnly ? marker.text : rawContent).trim();
+      this.deps.logger.info(`minecraft autonomy: ${summary.slice(0, 500)}`);
+    } catch (error) {
+      this.deps.logger.warn(`respons autonomy gagal: ${describeError(error)}`);
+    }
   }
 
   executeAction(rawArguments: string): Promise<string> {

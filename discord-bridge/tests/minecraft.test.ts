@@ -17,6 +17,8 @@ describe("Minecraft bridge config", () => {
     expect(defaults?.version).toBe("26.1");
     expect(defaults?.sessionId).toBe("minecraft:main");
     expect(defaults?.allPlayersOwner).toBe(true);
+    expect(defaults?.autonomyEnabled).toBe(false);
+    expect(defaults?.autonomyIntervalMs).toBe(20000);
 
     const restricted = resolveMinecraftConfig({
       MINECRAFT_ENABLED: "true",
@@ -27,6 +29,8 @@ describe("Minecraft bridge config", () => {
       MINECRAFT_SESSION: "minecraft:uji",
       MINECRAFT_HOT_WINDOW_MS: "45000",
       MINECRAFT_OWNER_NAMES: "Kevin, Budi",
+      MINECRAFT_AUTONOMY_ENABLED: "true",
+      MINECRAFT_AUTONOMY_INTERVAL_MS: "15000",
     } as NodeJS.ProcessEnv);
     expect(restricted).toEqual({
       host: "127.0.0.1",
@@ -37,6 +41,8 @@ describe("Minecraft bridge config", () => {
       hotWindowMs: 45000,
       ownerNames: new Set(["kevin", "budi"]),
       allPlayersOwner: false,
+      autonomyEnabled: true,
+      autonomyIntervalMs: 15000,
     });
   });
 });

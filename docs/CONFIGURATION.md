@@ -85,6 +85,8 @@ Catatan perilaku:
 | `MINECRAFT_SESSION` | `minecraft:main` | Session ID untuk obrolan in-game |
 | `MINECRAFT_HOT_WINDOW_MS` | `60000` | Jendela lanjutan obrolan per pemain setelah disebut |
 | `MINECRAFT_OWNER_NAMES` | `*` | `*`/kosong = semua pemain dianggap Owner; atau daftar nama dipisah koma |
+| `MINECRAFT_AUTONOMY_ENABLED` | `false` | Aktifkan mode otonom: saat tidak ada pemain lain online, Kiara memilih aksi Minecraft sendiri secara berkala |
+| `MINECRAFT_AUTONOMY_INTERVAL_MS` | `20000` | Jeda antar giliran otonom saat server kosong (minimal 1000 ms) |
 | `MINECRAFT_RCON_HOST` | `127.0.0.1` | Host RCON Paper (live: `100.68.127.111`) |
 | `MINECRAFT_RCON_PORT` | `25575` | Port RCON Paper |
 | `MINECRAFT_RCON_PASSWORD` | kosong | Password RCON (sensitif; simpan di env file mode 600) |
