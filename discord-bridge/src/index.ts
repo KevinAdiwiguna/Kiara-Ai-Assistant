@@ -7,9 +7,10 @@ import { resolveOwnerId, resolveOwnerName } from "./bot/access.ts";
 import { DaemonClient } from "./daemon/daemon-client.ts";
 import { createLogger, describeError } from "./shared/logger.ts";
 import { createConfigUiHandler } from "./config/config-ui.ts";
-import { parseBackgroundTaskEvent, parseConfigUpdated, parseDiscordMusicCommand, parseDiscordVoiceCommand } from "./daemon/protocol.ts";
-import type { DiscordMusicCommand, DiscordMusicResultPayload, DiscordVoiceCommand } from "./daemon/protocol.ts";
+import { parseBackgroundTaskEvent, parseConfigUpdated, parseDiscordMusicCommand, parseDiscordVoiceCommand, parseMinecraftActionCommand } from "./daemon/protocol.ts";
+import type { DiscordMusicCommand, DiscordMusicResultPayload, DiscordVoiceCommand, MinecraftActionCommand } from "./daemon/protocol.ts";
 import { elevenLabsConfigKeys } from "./voice/tts.ts";
+import { MinecraftController, resolveMinecraftConfig } from "./minecraft/minecraft.ts";
 import { sleep } from "./shared/util.ts";
 
 const socketPath = process.env.KIARA_SOCKET ?? "/tmp/kiara-agent.sock";
@@ -25,6 +26,7 @@ const access: AccessControl = { userIds: [], allowedChannelIds: [] };
 
 let bot: DiscordBot | null = null;
 let activeToken = "";
+let minecraft: MinecraftController | null = null;
 let shuttingDown = false;
 let reconnecting = false;
 let syncChain: Promise<void> = Promise.resolve();
@@ -171,6 +173,34 @@ async function handleMusicCommand(command: DiscordMusicCommand): Promise<void> {
   }
 }
 
+async function handleMinecraftAction(command: MinecraftActionCommand): Promise<void> {
+  const instance = minecraft;
+  let ok = true;
+  let output = "";
+  let error = "";
+  if (instance === null) {
+    ok = false;
+    error = "bot Minecraft belum aktif";
+  } else {
+    try {
+      output = await instance.executeAction(command.arguments);
+    } catch (actionError) {
+      ok = false;
+      error = describeError(actionError);
+      logger.warn(`aksi Minecraft gagal: ${error}`);
+    }
+  }
+  try {
+    await daemon.call(
+      "minecraft_action_result",
+      { request_id: command.requestId, ok, output, error },
+      { timeoutMs: 8000 },
+    );
+  } catch (sendError) {
+    logger.warn(`gagal mengirim hasil aksi Minecraft: ${describeError(sendError)}`);
+  }
+}
+
 function scheduleConfigSync(reason: string): void {
   syncChain = syncChain
     .then(async () => {
@@ -219,6 +249,8 @@ async function shutdown(signal: string): Promise<void> {
     controlServer.close();
     controlServer = null;
   }
+  minecraft?.stop();
+  minecraft = null;
   await stopBot("shutdown");
   daemon.close();
   process.exit(0);
@@ -236,6 +268,16 @@ function installSignalHandlers(): void {
 async function main(): Promise<void> {
   installSignalHandlers();
   await waitForDaemon();
+
+  const minecraftConfig = resolveMinecraftConfig();
+  if (minecraftConfig !== null) {
+    minecraft = new MinecraftController({
+      daemon,
+      logger: createLogger("minecraft"),
+      config: minecraftConfig,
+    });
+    minecraft.start();
+  }
 
   controlServer = startControlServer(
     controlHost,
@@ -345,6 +387,17 @@ async function main(): Promise<void> {
       }
       void handleMusicCommand(command).catch((error: unknown) => {
         logger.error(`perintah musik gagal: ${describeError(error)}`);
+      });
+      return;
+    }
+    if (message.type === "minecraft_action") {
+      const command = parseMinecraftActionCommand(message.payload);
+      if (command === null) {
+        logger.warn("payload minecraft_action tidak valid");
+        return;
+      }
+      void handleMinecraftAction(command).catch((error: unknown) => {
+        logger.error(`aksi Minecraft gagal diproses: ${describeError(error)}`);
       });
       return;
     }

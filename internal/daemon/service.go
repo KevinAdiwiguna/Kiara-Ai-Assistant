@@ -18,6 +18,7 @@ import (
 	"github.com/KevinAdiwiguna/Kiara-Ai-Assistant/internal/llm"
 	"github.com/KevinAdiwiguna/Kiara-Ai-Assistant/internal/mcp"
 	"github.com/KevinAdiwiguna/Kiara-Ai-Assistant/internal/memory"
+	"github.com/KevinAdiwiguna/Kiara-Ai-Assistant/internal/minecraft"
 	"github.com/KevinAdiwiguna/Kiara-Ai-Assistant/internal/tools"
 	"github.com/KevinAdiwiguna/Kiara-Ai-Assistant/internal/voice"
 )
@@ -25,25 +26,29 @@ import (
 const sessionListLimit = 100
 
 type Service struct {
-	cfg             *config.Store
-	mem             *memory.Store
-	profile         *memory.ProfileStore
-	visual          *memory.VisualStore
-	llm             *llm.Client
-	registry        *tools.Registry
-	voice           *voice.Engine
-	socket          string
-	version         string
-	startedAt       time.Time
-	broadcast       func(typ string, payload any)
-	musicMu         sync.Mutex
-	musicPending    map[string]chan ipc.DiscordMusicResult
-	musicSeq        atomic.Uint64
-	background      *backgroundState
-	summary         *summaryWorker
-	character       *CharacterStore
-	characterWorker *characterWorker
-	localNode       *localNodeClient
+	cfg              *config.Store
+	mem              *memory.Store
+	profile          *memory.ProfileStore
+	visual           *memory.VisualStore
+	llm              *llm.Client
+	registry         *tools.Registry
+	voice            *voice.Engine
+	socket           string
+	version          string
+	startedAt        time.Time
+	broadcast        func(typ string, payload any)
+	musicMu          sync.Mutex
+	musicPending     map[string]chan ipc.DiscordMusicResult
+	musicSeq         atomic.Uint64
+	background       *backgroundState
+	summary          *summaryWorker
+	character        *CharacterStore
+	characterWorker  *characterWorker
+	localNode        *localNodeClient
+	minecraftRcon    *minecraft.Client
+	minecraftMu      sync.Mutex
+	minecraftPending map[string]chan ipc.MinecraftActionResult
+	minecraftSeq     atomic.Uint64
 }
 
 func NewService(ctx context.Context, database *sql.DB, socket, buildVersion string) (*Service, error) {
@@ -59,19 +64,20 @@ func NewService(ctx context.Context, database *sql.DB, socket, buildVersion stri
 	registry.SetProfileStore(profile)
 	registry.SetVisualMemory(visual)
 	service := &Service{
-		cfg:          cfg,
-		mem:          mem,
-		profile:      profile,
-		visual:       visual,
-		llm:          llm.NewClient(),
-		registry:     registry,
-		voice:        voice.NewEngine(),
-		socket:       socket,
-		version:      buildVersion,
-		startedAt:    time.Now(),
-		broadcast:    func(string, any) {},
-		musicPending: make(map[string]chan ipc.DiscordMusicResult),
-		background:   newBackgroundState(),
+		cfg:              cfg,
+		mem:              mem,
+		profile:          profile,
+		visual:           visual,
+		llm:              llm.NewClient(),
+		registry:         registry,
+		voice:            voice.NewEngine(),
+		socket:           socket,
+		version:          buildVersion,
+		startedAt:        time.Now(),
+		broadcast:        func(string, any) {},
+		musicPending:     make(map[string]chan ipc.DiscordMusicResult),
+		minecraftPending: make(map[string]chan ipc.MinecraftActionResult),
+		background:       newBackgroundState(),
 	}
 	service.character = NewCharacterStore(database)
 	service.summary = newSummaryWorker(service)
@@ -82,6 +88,12 @@ func NewService(ctx context.Context, database *sql.DB, socket, buildVersion stri
 			registry.SetMCP(&localNodeMCPManager{client: service.localNode})
 		}
 		log.Printf("daemon: local node aktif di %s (%d tool diarahkan)", service.localNode.baseURL, len(service.localNode.tools))
+	}
+	if minecraftIntegrationEnabled() {
+		service.minecraftRcon = newMinecraftRCONClientFromEnv()
+		registry.SetMinecraftAdmin(service.minecraftAdmin)
+		registry.SetMinecraftAction(service.dispatchMinecraftAction)
+		logMinecraftIntegration(service.minecraftRcon)
 	}
 	registry.SetVoiceCommand(service.dispatchDiscordVoice)
 	registry.SetMusicCommand(service.dispatchMusicCommand)
@@ -223,6 +235,14 @@ func (s *Service) Handle(ctx context.Context, conn *ipc.Conn, msg ipc.Message) e
 			return err
 		}
 		s.resolveMusicResult(result)
+		return conn.Reply(msg.ID, ipc.TypeResult, map[string]bool{"received": true})
+
+	case ipc.TypeMinecraftResult:
+		var result ipc.MinecraftActionResult
+		if err := msg.Decode(&result); err != nil {
+			return err
+		}
+		s.resolveMinecraftActionResult(result)
 		return conn.Reply(msg.ID, ipc.TypeResult, map[string]bool{"received": true})
 
 	case ipc.TypeConfigGet:

@@ -77,6 +77,17 @@ Catatan perilaku:
 | `KIARA_NODE_LISTEN` | `127.0.0.1:7986` | Alamat listen `agent-node` di PC; untuk hybrid gunakan IP Tailscale PC |
 | `KIARA_NODE_TOKEN` | kosong | Token Bearer `agent-node`; wajib sama dengan `KIARA_LOCAL_NODE_TOKEN` di daemon |
 | `KIARA_NODE_TOOLS` | sama dengan default `KIARA_LOCAL_NODE_TOOLS` | Allowlist tool yang boleh dieksekusi `agent-node` (`none` menolak semua) |
+| `MINECRAFT_ENABLED` | `false` | Aktifkan integrasi Minecraft (daemon + bridge) |
+| `MINECRAFT_HOST` | `127.0.0.1` | Host Paper server untuk bot Mineflayer (live: `100.68.127.111`) |
+| `MINECRAFT_PORT` | `25565` | Port Minecraft server |
+| `MINECRAFT_USERNAME` | `Kiara` | Username bot offline-mode |
+| `MINECRAFT_VERSION` | `1.21.11` | Versi protokol Minecraft yang dipakai bot |
+| `MINECRAFT_SESSION` | `minecraft:main` | Session ID untuk obrolan in-game |
+| `MINECRAFT_HOT_WINDOW_MS` | `60000` | Jendela lanjutan obrolan per pemain setelah disebut |
+| `MINECRAFT_OWNER_NAMES` | `*` | `*`/kosong = semua pemain dianggap Owner; atau daftar nama dipisah koma |
+| `MINECRAFT_RCON_HOST` | `127.0.0.1` | Host RCON Paper (live: `100.68.127.111`) |
+| `MINECRAFT_RCON_PORT` | `25575` | Port RCON Paper |
+| `MINECRAFT_RCON_PASSWORD` | kosong | Password RCON (sensitif; simpan di env file mode 600) |
 | `KIARA_STT_DEBUG_DIR` | kosong | Opsional; folder untuk menyimpan dump debug STT per capture (`-raw48k.wav`, `-filtered16k.wav`, `.txt` berisi transkrip/error). Kosong = nonaktif. Berisi suara Owner/Guest, jadi aktifkan hanya saat diagnosis |
 | `KIARA_STT_DEBUG_MAX_AGE_DAYS` | `7` | Retensi dump debug STT: grup capture yang lebih tua dari N hari dihapus otomatis saat capture baru disimpan |
 | `KIARA_STT_DEBUG_MAX_MB` | `250` | Batas total ukuran folder dump debug STT (MB); grup capture terlama dihapus lebih dulu jika melebihi batas |

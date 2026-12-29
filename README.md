@@ -4,7 +4,7 @@ Kiara Agent adalah asisten AI pribadi lokal untuk Linux (Arch/CachyOS + Hyprland
 
 - **`kiara-agentd`** — daemon Go yang menyimpan sesi, memori, konfigurasi, menjalankan tool, dan melayani IPC Unix socket `/tmp/kiara-agent.sock`.
 - **`agent`** — CLI client untuk chat interaktif/one-shot dan mengelola konfigurasi lewat daemon.
-- **`discord-bridge`** — bridge Bun/TypeScript untuk chat teks Discord, voice channel, musik, heartbeat, dan Web Control UI lokal.
+- **`discord-bridge`** — bridge Bun/TypeScript untuk chat teks Discord, voice channel, musik, Minecraft (Mineflayer), heartbeat, dan Web Control UI lokal.
 - **`agent-node`** — local node opsional di PC untuk mengeksekusi tool yang butuh akses lokal (desktop, file, shell, wallpaper) ketika core berjalan di VPS.
 
 Konfigurasi utama disimpan di SQLite `~/.local/share/kiara-agent/agent.db` (mode WAL), bukan di file statis. Environment variable hanya dipakai untuk opsi operasional dan override tertentu.
@@ -92,6 +92,7 @@ internal/
   db/                     koneksi SQLite, pragma, migrasi
   ipc/                    protokol, server, client Unix socket
   localnode/              handler HTTP + allowlist tool untuk agent-node
+  minecraft/              client RCON untuk operator Minecraft
   llm/                    client LLM OpenAI-compatible
   mcp/                    integrasi MCP
   memory/                 sesi, pesan, memori, visual memory

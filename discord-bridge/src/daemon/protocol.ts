@@ -108,6 +108,18 @@ export interface DiscordMusicResultPayload {
   queue: string[];
 }
 
+export interface MinecraftActionCommand {
+  requestId: string;
+  arguments: string;
+}
+
+export interface MinecraftActionResultPayload {
+  requestId: string;
+  ok: boolean;
+  output: string;
+  error: string;
+}
+
 export interface SessionInfo {
   id: string;
   name: string;
@@ -246,6 +258,20 @@ export function parseDiscordMusicCommand(payload: unknown): DiscordMusicCommand 
     userName: readString(payload, "user_name"),
     query: readString(payload, "query"),
     level: readNumber(payload, "level"),
+  };
+}
+
+export function parseMinecraftActionCommand(payload: unknown): MinecraftActionCommand | null {
+  if (!isRecord(payload)) {
+    return null;
+  }
+  const requestId = readString(payload, "request_id");
+  if (requestId === "") {
+    return null;
+  }
+  return {
+    requestId,
+    arguments: readString(payload, "arguments"),
   };
 }
 

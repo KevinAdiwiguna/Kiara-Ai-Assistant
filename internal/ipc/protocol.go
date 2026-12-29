@@ -26,6 +26,8 @@ const (
 	TypeDiscordVoice     = "discord_voice_command"
 	TypeDiscordMusic     = "discord_music_command"
 	TypeMusicResult      = "music_result"
+	TypeMinecraftAction  = "minecraft_action"
+	TypeMinecraftResult  = "minecraft_action_result"
 	TypePersonaGet       = "persona_get"
 	TypePersonaSet       = "persona_set"
 	TypeSessionsList     = "sessions_list"
@@ -125,6 +127,18 @@ type DiscordMusicResult struct {
 	Paused    bool     `json:"paused,omitempty"`
 	Volume    int      `json:"volume,omitempty"`
 	Queue     []string `json:"queue,omitempty"`
+}
+
+type MinecraftActionCommand struct {
+	RequestID string `json:"request_id"`
+	Arguments string `json:"arguments"`
+}
+
+type MinecraftActionResult struct {
+	RequestID string `json:"request_id"`
+	OK        bool   `json:"ok"`
+	Output    string `json:"output,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 type ChatDelta struct {

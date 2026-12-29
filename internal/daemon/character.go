@@ -399,7 +399,7 @@ func FormatCharacterStateBlock(state CharacterState, now time.Time) string {
 
 func resolveEnvironmentOrigin(origin, sessionID string) string {
 	switch strings.ToLower(strings.TrimSpace(origin)) {
-	case "voice", "text", "cli":
+	case "voice", "text", "cli", "minecraft":
 		return strings.ToLower(strings.TrimSpace(origin))
 	}
 	lowerID := strings.ToLower(strings.TrimSpace(sessionID))
@@ -408,6 +408,8 @@ func resolveEnvironmentOrigin(origin, sessionID string) string {
 		return "voice"
 	case strings.HasPrefix(lowerID, "text:") || strings.HasPrefix(lowerID, "discord-") || lowerID == "dm":
 		return "text"
+	case strings.HasPrefix(lowerID, "minecraft:"):
+		return "minecraft"
 	default:
 		return "cli"
 	}
@@ -437,6 +439,9 @@ func FormatEnvironmentBlock(guest bool, origin, sessionID string) string {
 	case "text":
 		label = "text Discord"
 		detail = "Boleh agak terstruktur seperlunya, tetapi tetap terasa seperti teman ngobrol."
+	case "minecraft":
+		label = "Minecraft"
+		detail = "Kamu sedang bermain Minecraft sebagai Kiara; jawab singkat seperti chat in-game."
 	}
 	return "[Konteks Lingkungan]\n" + fmt.Sprintf("- Lingkungan: %s. %s", label, detail)
 }

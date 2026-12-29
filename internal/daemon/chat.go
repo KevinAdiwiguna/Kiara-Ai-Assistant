@@ -73,7 +73,11 @@ func (s *Service) chat(ctx context.Context, conn *ipc.Conn, requestID string, re
 	session, err := s.mem.ResolveSession(ctx, request.SessionID)
 	if err != nil {
 		if memory.IsExternalSessionID(request.SessionID) {
-			session, err = s.mem.EnsureExternalSession(ctx, request.SessionID, "discord")
+			fallbackSource := "discord"
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(request.SessionID)), "minecraft:") {
+				fallbackSource = "minecraft"
+			}
+			session, err = s.mem.EnsureExternalSession(ctx, request.SessionID, fallbackSource)
 		}
 		if err != nil {
 			return err
@@ -128,6 +132,9 @@ func (s *Service) chat(ctx context.Context, conn *ipc.Conn, requestID string, re
 	systemPrompt := buildSystemPromptForOrigin(s.cfg.Persona(ctx), session, memories, isGuest, request.Origin, characterBlock)
 	if s.localNode != nil {
 		systemPrompt += "\n\n[Konteks Deployment]\n- Core Kiara (agentd dan Discord bridge) berjalan di VPS Linux, bukan di PC/laptop Owner.\n- Akses ke perangkat Owner (shell, file, desktop Hyprland/Caelestia, wallpaper, gambar/vision, dan MCP lokal) dieksekusi oleh local node di PC Owner.\n- Jika ditanya di mana kamu berjalan atau apakah kamu di VPS, jelaskan bahwa core agent berjalan di VPS dan akses ke perangkat dilakukan lewat local node; jangan mengklaim kamu berjalan di laptop/PC lokal."
+	}
+	if strings.EqualFold(strings.TrimSpace(request.Origin), "minecraft") {
+		systemPrompt += "\n\n[Konteks Minecraft]\n- Kamu sedang berada di server Minecraft sebagai pemain Kiara.\n- State terbaru (posisi, HP, inventory, pemain/block/entity terdekat) ada di system hint; gunakan itu untuk memutuskan aksi, jangan mengarang posisi.\n- Untuk bergerak, mengikuti pemain, mengambil block, craft, menaruh block, menyerang, makan, atau chat gunakan tool minecraft_act. Untuk perintah admin server gunakan minecraft_ctl.\n- Jawab singkat dan natural seperti pemain Minecraft; gunakan aksi hanya jika diminta atau jelas perlu."
 	}
 	if !isGuest {
 		systemPrompt += crossSessionSummariesPrompt(summaries)
@@ -367,6 +374,10 @@ func toolProgressMessage(name, rawArguments string) string {
 		return "Menjalankan tool MCP..."
 	case "music_ctl":
 		return "Mengatur musik di voice channel..."
+	case "minecraft_act":
+		return "Mengendalikan Kiara di Minecraft..."
+	case "minecraft_ctl":
+		return "Menjalankan perintah operator Minecraft..."
 	case "discord_voice":
 		return "Mengatur voice channel Discord..."
 	default:

@@ -18,6 +18,8 @@ type Registry struct {
 	backgroundStatus BackgroundStatusFunc
 	visual           *memory.VisualStore
 	mcp              MCPManager
+	minecraftAdmin   MinecraftAdminFunc
+	minecraftAction  MinecraftActionFunc
 }
 
 func NewRegistry(memories *memory.Store) *Registry {
@@ -46,8 +48,9 @@ func (r *Registry) Definitions() []llm.Tool {
 }
 
 func (r *Registry) DefinitionsFor(source string) []llm.Tool {
-	tools := make([]llm.Tool, 0, len(definitions)+3)
+	tools := make([]llm.Tool, 0, len(definitions)+6)
 	tools = append(tools, definitions...)
+	tools = append(tools, r.minecraftDefinitions()...)
 	tools = append(tools, r.mcpDefinitions()...)
 	if source == "discord" {
 		tools = append(tools, discordVoiceDefinition, musicControlDefinition)
@@ -99,6 +102,10 @@ func (r *Registry) ExecuteIn(ctx context.Context, name, rawArguments string, opt
 		return r.discordVoice(ctx, rawArguments, options)
 	case "music_ctl":
 		return r.musicCtl(ctx, rawArguments, options)
+	case "minecraft_act":
+		return r.minecraftActionTool(ctx, rawArguments, options)
+	case "minecraft_ctl":
+		return r.minecraftAdminTool(ctx, rawArguments, options)
 	default:
 		return "", fmt.Errorf("tool tidak dikenal: %q", name)
 	}

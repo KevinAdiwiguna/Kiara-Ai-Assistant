@@ -141,3 +141,24 @@ Discord / HP / Laptop / Browser (Tailscale)
 - Jika PC offline, tool lokal gagal cepat dengan error jelas dan tidak jatuh ke eksekusi VPS.
 - `cwd` sesi yang tidak ada di PC (mis. `/home/kiara`) dipetakan/fallback ke home lokal agar path relatif tetap bekerja.
 - Contoh unit user ada di `deploy/kiara-node.service` dan env di `~/.config/kiara-agent/node.env`.
+
+## 6. Integrasi Minecraft (Hybrid: Paper + Mineflayer + RCON)
+
+Minecraft Java dijalankan di VPS sebagai Paper server (offline-mode, bind ke IP Tailscale) dan Kiara masuk sebagai player bernama `Kiara`.
+
+```text
+Paper server (100.68.127.111:25565, java 1.21.11)
+   │ RCON 100.68.127.111:25575       │ player bot
+   ▼                                 ▼
+kiara-agentd                        kiara-discord (Bun)
+ ├─ minecraft_ctl (admin/RCON)       └─ src/minecraft/minecraft.ts
+ └─ minecraft_act (IPC action)  ◀──IPC──┘ (mineflayer + pathfinder + collectblock)
+```
+
+- **Otak LLM**: chat in-game dari pemain dilakukan lewat session `minecraft:main` (source `minecraft`). Pesan yang menyebut `Kiara` atau berada dalam hot window diteruskan ke daemon bersama `[State Minecraft]` (posisi, health, hunger, inventory, pemain/entity terdekat, waktu, hujan). LLM memilih aksi lewat tool `minecraft_act`.
+- **Aksi bot (`minecraft_act`)**: `follow_player`, `move_to`, `collect_block`, `craft_item`, `place_block`, `equip_item`, `eat`, `attack_nearest`, `look_at`, `chat`, `status`, `stop`. Dieksekusi `kiara-minecraft` via plugin Mineflayer; daemon menunggu hasil lewat IPC `minecraft_action`/`minecraft_action_result` dan mengembalikannya ke LLM.
+- **Operator (`minecraft_ctl`)**: RCON ke Paper untuk `status/list_players`, whitelist, kick/ban/pardon, op/deop, tp, give, time_set, weather, broadcast, save. Hanya Owner; input pemain/item/koordinat divalidasi; tidak ada perintah stop/restart.
+- **Identitas & akses**: default `MINECRAFT_OWNER_NAMES=*` menganggap semua pemain sebagai Owner karena server private di Tailscale; isi daftar nama untuk membatasi. Guest Discord tetap tidak mendapat tool Minecraft.
+- **Konfigurasi**: env bridge (`MINECRAFT_ENABLED`, `MINECRAFT_HOST`, `MINECRAFT_PORT`, `MINECRAFT_USERNAME`, `MINECRAFT_VERSION`, `MINECRAFT_SESSION`, `MINECRAFT_HOT_WINDOW_MS`, `MINECRAFT_OWNER_NAMES`) dan env daemon (`MINECRAFT_ENABLED`, `MINECRAFT_RCON_HOST`, `MINECRAFT_RCON_PORT`, `MINECRAFT_RCON_PASSWORD`). Password RCON tidak pernah ditampilkan di log/UI.
+- **Memori VPS**: Paper dibatasi heap `-Xmx1280M` + systemd `MemoryHigh=1400M/MemoryMax=1600M`; bot Mineflayer ringan (~50–100 MB). Untuk lebih dari 2–3 pemain atau performa lebih lega, upgrade VPS ke RAM 4 GB.
+- **Versi**: Paper 1.21.11 dipilih karena didukung `minecraft-data`/Mineflayer 4.39.1; Paper seri 26.x terbaru belum didukung penuh oleh Mineflayer saat implementasi.
