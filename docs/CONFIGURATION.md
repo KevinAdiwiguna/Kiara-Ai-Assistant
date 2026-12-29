@@ -81,7 +81,7 @@ Catatan perilaku:
 | `MINECRAFT_HOST` | `127.0.0.1` | Host Paper server untuk bot Mineflayer (live: `100.68.127.111`) |
 | `MINECRAFT_PORT` | `25565` | Port Minecraft server |
 | `MINECRAFT_USERNAME` | `Kiara` | Username bot offline-mode |
-| `MINECRAFT_VERSION` | `1.21.11` | Versi protokol Minecraft yang dipakai bot |
+| `MINECRAFT_VERSION` | `26.1` | Versi protokol Minecraft yang dipakai bot (live: 26.1 untuk server Pumpkin 26.2) |
 | `MINECRAFT_SESSION` | `minecraft:main` | Session ID untuk obrolan in-game |
 | `MINECRAFT_HOT_WINDOW_MS` | `60000` | Jendela lanjutan obrolan per pemain setelah disebut |
 | `MINECRAFT_OWNER_NAMES` | `*` | `*`/kosong = semua pemain dianggap Owner; atau daftar nama dipisah koma |

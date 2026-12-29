@@ -1,5 +1,5 @@
 [Unit]
-Description=Paper Minecraft Server
+Description=Pumpkin Minecraft Server (Rust)
 After=network-online.target tailscaled.service
 Wants=network-online.target tailscaled.service
 
@@ -7,12 +7,12 @@ Wants=network-online.target tailscaled.service
 Type=simple
 User=minecraft
 Group=minecraft
-WorkingDirectory=/home/minecraft/server
-ExecStart=/usr/bin/java -Xms512M -Xmx1280M -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -jar /home/minecraft/server/paper.jar nogui
+WorkingDirectory=/home/minecraft/pumpkin
+ExecStart=/home/minecraft/pumpkin/pumpkin
 Restart=on-failure
 RestartSec=5
-MemoryHigh=1400M
-MemoryMax=1600M
+MemoryHigh=512M
+MemoryMax=1G
 
 [Install]
 WantedBy=multi-user.target

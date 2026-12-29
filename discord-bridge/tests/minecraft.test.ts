@@ -14,7 +14,7 @@ describe("Minecraft bridge config", () => {
     expect(defaults?.host).toBe("127.0.0.1");
     expect(defaults?.port).toBe(25565);
     expect(defaults?.username).toBe("Kiara");
-    expect(defaults?.version).toBe("1.21.11");
+    expect(defaults?.version).toBe("26.1");
     expect(defaults?.sessionId).toBe("minecraft:main");
     expect(defaults?.allPlayersOwner).toBe(true);
 

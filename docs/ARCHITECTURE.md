@@ -142,23 +142,25 @@ Discord / HP / Laptop / Browser (Tailscale)
 - `cwd` sesi yang tidak ada di PC (mis. `/home/kiara`) dipetakan/fallback ke home lokal agar path relatif tetap bekerja.
 - Contoh unit user ada di `deploy/kiara-node.service` dan env di `~/.config/kiara-agent/node.env`.
 
-## 6. Integrasi Minecraft (Hybrid: Paper + Mineflayer + RCON)
+## 6. Integrasi Minecraft (Hybrid: Pumpkin Rust + Mineflayer + RCON)
 
-Minecraft Java dijalankan di VPS sebagai Paper server (offline-mode, bind ke IP Tailscale) dan Kiara masuk sebagai player bernama `Kiara`.
+Minecraft Java dijalankan di VPS sebagai **Pumpkin** (server Minecraft berbasis Rust, 0.1.0-dev+26.2-26.45 musl, Java Edition protocol 776) dengan offline-mode dan bind ke IP Tailscale; Kiara masuk sebagai player bernama `Kiara`.
 
 ```text
-Paper server (100.68.127.111:25565, java 1.21.11)
-   │ RCON 100.68.127.111:25575       │ player bot
+Pumpkin Rust server (100.68.127.111:25565, Java 26.2 / client 26.1–26.2)
+   │ RCON 100.68.127.111:25575       │ player bot (Mineflayer 26.1)
    ▼                                 ▼
 kiara-agentd                        kiara-discord (Bun)
  ├─ minecraft_ctl (admin/RCON)       └─ src/minecraft/minecraft.ts
  └─ minecraft_act (IPC action)  ◀──IPC──┘ (mineflayer + pathfinder + collectblock)
 ```
 
+Catatan versi live: Pumpkin 0.3.1 terbaru membutuhkan glibc 2.43 sedangkan Ubuntu 24.04 VPS memakai glibc 2.39; rilis musl terbaru dengan RCON lama dan kompatibilitas Mineflayer 26.1 adalah 0.1.0-dev+26.2. Paper 1.21.11 sebelumnya tetap tersimpan di `/home/minecraft/server` sebagai backup (service sudah diganti ke Pumpkin).
+
 - **Otak LLM**: chat in-game dari pemain dilakukan lewat session `minecraft:main` (source `minecraft`). Pesan yang menyebut `Kiara` atau berada dalam hot window diteruskan ke daemon bersama `[State Minecraft]` (posisi, health, hunger, inventory, pemain/entity terdekat, waktu, hujan). LLM memilih aksi lewat tool `minecraft_act`.
 - **Aksi bot (`minecraft_act`)**: `follow_player`, `move_to`, `collect_block`, `craft_item`, `place_block`, `equip_item`, `eat`, `attack_nearest`, `look_at`, `chat`, `status`, `stop`. Dieksekusi `kiara-minecraft` via plugin Mineflayer; daemon menunggu hasil lewat IPC `minecraft_action`/`minecraft_action_result` dan mengembalikannya ke LLM.
-- **Operator (`minecraft_ctl`)**: RCON ke Paper untuk `status/list_players`, whitelist, kick/ban/pardon, op/deop, tp, give, time_set, weather, broadcast, save. Hanya Owner; input pemain/item/koordinat divalidasi; tidak ada perintah stop/restart.
+- **Operator (`minecraft_ctl`)**: RCON ke Pumpkin untuk `status/list_players`, whitelist, kick/ban/pardon, op/deop, tp, give, time_set, weather, broadcast, save. Hanya Owner; input pemain/item/koordinat divalidasi; tidak ada perintah stop/restart.
 - **Identitas & akses**: default `MINECRAFT_OWNER_NAMES=*` menganggap semua pemain sebagai Owner karena server private di Tailscale; isi daftar nama untuk membatasi. Guest Discord tetap tidak mendapat tool Minecraft.
 - **Konfigurasi**: env bridge (`MINECRAFT_ENABLED`, `MINECRAFT_HOST`, `MINECRAFT_PORT`, `MINECRAFT_USERNAME`, `MINECRAFT_VERSION`, `MINECRAFT_SESSION`, `MINECRAFT_HOT_WINDOW_MS`, `MINECRAFT_OWNER_NAMES`) dan env daemon (`MINECRAFT_ENABLED`, `MINECRAFT_RCON_HOST`, `MINECRAFT_RCON_PORT`, `MINECRAFT_RCON_PASSWORD`). Password RCON tidak pernah ditampilkan di log/UI.
-- **Memori VPS**: Paper dibatasi heap `-Xmx1280M` + systemd `MemoryHigh=1400M/MemoryMax=1600M`; bot Mineflayer ringan (~50–100 MB). Untuk lebih dari 2–3 pemain atau performa lebih lega, upgrade VPS ke RAM 4 GB.
-- **Versi**: Paper 1.21.11 dipilih karena didukung `minecraft-data`/Mineflayer 4.39.1; Paper seri 26.x terbaru belum didukung penuh oleh Mineflayer saat implementasi.
+- **Memori VPS**: Pumpkin (Rust) jauh lebih ringan—idle sekitar ~200 MB RSS; systemd `MemoryHigh=512M/MemoryMax=1G`. Bot Mineflayer ringan (~50–100 MB). Paper sebelumnya memakai ~1.4 GB cgroup.
+- **Versi**: Server live Pumpkin 0.1.0-dev+26.2 (Java 26.2/compat 26.1), bot Mineflayer 26.1. Pumpkin adalah proyek early-development: beberapa mekanik vanilla/mob/entity AI masih WIP, dunia bisa berubah antar versi—gunakan untuk server uji/backup rutin. Jika ingin Pumpkin 0.3.1+26.4 terbaru perlu VPS dengan glibc ≥2.43 atau build musl/container baru.

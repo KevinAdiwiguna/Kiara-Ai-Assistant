@@ -20,7 +20,7 @@ const pathfinderModule = require("mineflayer-pathfinder") as PathfinderModule;
 const collectBlockModule = require("mineflayer-collectblock") as { plugin: any };
 const { Vec3 } = require("vec3") as { Vec3: new (x: number, y: number, z: number) => any };
 
-const defaultVersion = "1.21.11";
+const defaultVersion = "26.1";
 const defaultSessionId = "minecraft:main";
 const defaultHotWindowMs = 60_000;
 const maxChatLength = 240;
